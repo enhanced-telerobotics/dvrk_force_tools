@@ -11,7 +11,7 @@ from .tools import ARMS, DEFAULT_TOOL_MAP, parse_tool_map
 
 class Manager(Node):
     def __init__(self, **kwargs):
-        super().__init__('force_n_tool_manager', **kwargs)
+        super().__init__('dvrk_force_manager', **kwargs)
         arms = self.declare_parameter('arms', list(ARMS)).value
         entries = self.declare_parameter('tool_map', DEFAULT_TOOL_MAP).value
         gui = self.declare_parameter('gui', True).value

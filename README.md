@@ -1,7 +1,8 @@
-# sawForceN / force_n
+# dvrk_force_tools
 
-ROS 2 driver and Qt GUI for the Forcen ASY-00032/3-001 calibrated force sensor
-(MAN-00017-001). Automatically matches sensors to dVRK PSM tool selections.
+ROS 2 tools for the ForceN ASY-00032/3-001 calibrated force sensor
+(MAN-00017-001). Includes a serial driver, a Qt GUI, automatic matching to dVRK
+PSM tool selections, and model-based force prediction.
 
 ## Build
 
@@ -10,11 +11,14 @@ Use system Python with ROS 2 Jazzy, `rclpy`, `python3-serial`, and `python3-pyqt
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd ~/ros2_ws
-colcon build --packages-select force_n --symlink-install
+colcon build --packages-select dvrk_force_tools --symlink-install
 source install/setup.bash
 ```
 
-Rebuild and source the workspace after updates.
+If upgrading from `force_n`, rebuild and source the workspace in a fresh
+terminal. Update scripts, launch includes, and parameter files to use the new
+package, commands, and node names. In split-host setups, upgrade the predictor
+first. It recognizes either reader name when the selected tool owns the stream.
 
 ## Sensor setup
 
@@ -48,7 +52,7 @@ the E-marked tool. Reinstall the rules, reload, and reconnect after alias change
 Start dVRK with the appropriate system configuration, then run:
 
 ```bash
-ros2 launch force_n force_publisher.launch.py
+ros2 launch dvrk_force_tools force_publisher.launch.py
 ```
 
 Add `gui:=false` for headless operation. The manager watches
@@ -59,7 +63,7 @@ starting the new one. Removal, `ERROR`, an unregistered tool, or disappearance
 of the tool publisher from the ROS graph stops that arm's reader.
 
 Supported tool IDs are defined once in `TOOL_MODELS` in
-[saw_force_n/tools.py](saw_force_n/tools.py). The default mapping
+[dvrk_force_tools/tools.py](dvrk_force_tools/tools.py). The default mapping
 uses each model number as its device alias. Register each ID in dVRK's custom
 index without instance version fields. For example, `MBF_FORCEN:400872[..]`
 selects `/dev/400872`. No parameter file is needed.
@@ -103,7 +107,7 @@ save is used. Closing the GUI or pressing Ctrl+C stops streaming and closes seri
 Run the sensor launch on the computer connected to ForceN.
 
 ```bash
-ros2 launch force_n force_publisher.launch.py gui:=false
+ros2 launch dvrk_force_tools force_publisher.launch.py gui:=false
 ```
 
 Run the predictor on either computer. One launch watches PSM1, PSM2, and
@@ -112,7 +116,7 @@ watch just one arm. When using separate computers, configure them for the
 same ROS 2 domain and network discovery, and synchronize their clocks.
 
 ```bash
-ros2 launch force_n force_predictor.launch.py
+ros2 launch dvrk_force_tools force_predictor.launch.py
 ```
 
 On the lab PC, the launch defaults to
@@ -121,11 +125,12 @@ launch interpreter if that environment is absent. Set `predictor_python`
 to override it with a Python interpreter that has PyTorch and ROS 2 access.
 
 On the predictor computer, place portable format-version-1 checkpoints in
-`${XDG_CONFIG_HOME:-$HOME/.config}/force_n/models/`. The default also
-searches `${ROS_HOME:-$HOME/.ros}/force_n/models/` when the matching model
-is absent from the config directory. Set `model_directory` to search a
-different directory. Each predictor
-watches `/<PSM>/tool_type`. For example, `MBF_FORCEN:400872[..]` selects
+`${XDG_CONFIG_HOME:-$HOME/.config}/dvrk_force_tools/models/`. The predictor
+searches that directory first, then
+`${ROS_HOME:-$HOME/.ros}/dvrk_force_tools/models/`, then the legacy
+`force_n/models/` subdirectory under each of those base directories in the same
+order. Set `model_directory` to a custom path to search only that directory.
+Each predictor watches `/<PSM>/tool_type`. For example, `MBF_FORCEN:400872[..]` selects
 `400872.pt`. Exact revisions use filenames such as `400872[2].pt`. The
 checkpoint's `tool_type` or `tool_types` metadata must match the selected ID.
 FCN, Transformer, and ridge checkpoints with shaft-frame outputs in newtons
@@ -158,18 +163,17 @@ can supply a calibrated `roll_R_sensor_xyzw` quaternion.
 
 ## Direct commands
 
-`ros2 run force_n force_publisher` starts the dVRK tool manager.
-`ros2 run force_n force_sensor` opens a single serial sensor. Pass `--port`
-to select its device.
-`ros2 run force_n force_predictor --arm PSM1` runs prediction for one arm
-when the executable's Python has PyTorch. The predictor launch selects the
-lab's PyTorch interpreter by default.
+| Command | ROS node | Purpose |
+| --- | --- | --- |
+| `ros2 run dvrk_force_tools dvrk_force_manager` | `/dvrk_force_manager` | Match dVRK tool selections to serial sensors. |
+| `ros2 run dvrk_force_tools dvrk_force_sensor --port /dev/400872` | `/dvrk_force_sensor` | Open one serial sensor. A managed sensor uses its shaft namespace and model ID, for example `/PSM1/shaft/dvrk_force_sensor_400872`. |
+| `ros2 run dvrk_force_tools dvrk_force_predictor --arm PSM1` | `/PSM1/shaft/dvrk_force_predictor` | Run prediction for one arm. The executable's Python interpreter needs PyTorch. Use the launch file to select a separate PyTorch environment. |
 
 ## Code layout
 
 | Module | Responsibility |
 | --- | --- |
-| [sensor.py](saw_force_n/sensor.py) | Publishes calibrated force and exposes hardware tare. Uses `driver.py`, `protocol.py`, and `gui.py` for serial I/O and the optional UI. |
-| [manager.py](saw_force_n/manager.py) | Watches dVRK selections and hands serial process ownership to `readers.py`. |
-| [predict.py](saw_force_n/predict.py) | Selects checkpoints and publishes corrected shaft and ECM force. Uses `models.py` for inference and `frames.py` for kinematics. |
-| [tools.py](saw_force_n/tools.py), [ros.py](saw_force_n/ros.py) | Shared tool IDs, topic and frame names, wrench message handling, and subscriptions to retained tool selections. |
+| [sensor.py](dvrk_force_tools/sensor.py) | Publishes calibrated force and exposes hardware tare. Uses `driver.py`, `protocol.py`, and `gui.py` for serial I/O and the optional UI. |
+| [manager.py](dvrk_force_tools/manager.py) | Watches dVRK selections and hands serial process ownership to `readers.py`. |
+| [predict.py](dvrk_force_tools/predict.py) | Selects checkpoints and publishes corrected shaft and ECM force. Uses `models.py` for inference and `frames.py` for kinematics. |
+| [tools.py](dvrk_force_tools/tools.py), [ros.py](dvrk_force_tools/ros.py) | Shared tool IDs, topic and frame names, wrench message handling, and subscriptions to retained tool selections. |

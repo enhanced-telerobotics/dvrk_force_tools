@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from saw_force_n.readers import Readers
-from saw_force_n.tools import ARMS, model_id, parse_tool_map
+from dvrk_force_tools.readers import Readers
+from dvrk_force_tools.tools import ARMS, model_id, parse_tool_map
 
 
 @pytest.mark.parametrize('value', [
@@ -103,7 +103,7 @@ def select(manager, arm='PSM1', value='LND_FORCEN:400906[..]'):
 def test_start_and_repeated_event(manager):
     select(manager)
     process = manager.processes[0]
-    assert process.command[1:3] == ['-m', 'saw_force_n.sensor']
+    assert process.command[1:3] == ['-m', 'dvrk_force_tools.sensor']
     assert process.command[-1] == '__ns:=/PSM1/shaft'
     assert '/dev/SENSOR_LND' in process.command
     assert process.command[process.command.index('--tool-model') + 1] == '400906'

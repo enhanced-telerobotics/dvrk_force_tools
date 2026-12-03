@@ -21,7 +21,7 @@ class Driver:
         self.tare_pending = False
         self.requests = queue.Queue(maxsize=1)
         self.stop_event = threading.Event()
-        self.thread = threading.Thread(target=self.run, name='force-n-serial', daemon=True)
+        self.thread = threading.Thread(target=self.run, name='dvrk-force-serial', daemon=True)
 
     def snapshot(self):
         with self.lock:

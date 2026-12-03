@@ -1,6 +1,6 @@
 import threading
-from saw_force_n.driver import Driver
-from saw_force_n.protocol import Framer, parse_sample
+from dvrk_force_tools.driver import Driver
+from dvrk_force_tools.protocol import Framer, parse_sample
 import pytest
 
 

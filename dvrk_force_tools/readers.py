@@ -59,7 +59,7 @@ class Readers:
             if code is not None:
                 if reader.deadline is None:
                     self.logger.warning(f'/dev/{alias} reader on {reader.arm} exited ({code}); '
-                                        'change the tool assignment or restart force_publisher to retry')
+                                        'change the tool assignment or restart dvrk_force_manager to retry')
                     self.failed.add((alias, reader.arm))
                 del self.readers[alias]
                 continue
@@ -83,7 +83,7 @@ class Readers:
             if (alias in self.readers or (alias, arm) in self.failed
                     or any(reader.arm == arm for reader in self.readers.values())):
                 continue
-            command = [sys.executable, '-m', 'saw_force_n.sensor', '--port', f'/dev/{alias}',
+            command = [sys.executable, '-m', 'dvrk_force_tools.sensor', '--port', f'/dev/{alias}',
                        '--tool-model', models[arm]]
             if not self.gui:
                 command.append('--no-gui')

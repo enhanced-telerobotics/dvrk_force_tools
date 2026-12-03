@@ -1,21 +1,23 @@
 from setuptools import setup
 
 
+package_name = 'dvrk_force_tools'
+
 setup(
-    name='force_n',
+    name=package_name,
     version='0.1.0',
-    packages=['saw_force_n'],
+    packages=[package_name],
     data_files=[
-        ('share/ament_index/resource_index/packages', ['resource/force_n']),
-        ('share/force_n', ['package.xml', 'README.md']),
-        ('share/force_n/launch', ['launch/force_publisher.launch.py',
-                                 'launch/force_predictor.launch.py']),
+        ('share/ament_index/resource_index/packages', [f'resource/{package_name}']),
+        (f'share/{package_name}', ['package.xml', 'README.md']),
+        (f'share/{package_name}/launch', ['launch/force_publisher.launch.py',
+                                         'launch/force_predictor.launch.py']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
     entry_points={'console_scripts': [
-        'force_sensor = saw_force_n.sensor:main',
-        'force_publisher = saw_force_n.manager:main',
-        'force_predictor = saw_force_n.predict:main',
+        'dvrk_force_sensor = dvrk_force_tools.sensor:main',
+        'dvrk_force_manager = dvrk_force_tools.manager:main',
+        'dvrk_force_predictor = dvrk_force_tools.predict:main',
     ]},
 )
