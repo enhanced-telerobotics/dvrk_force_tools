@@ -20,7 +20,7 @@ from .frames import (ARM_COLUMNS, JAW_COLUMNS, SHAFT_JOINTS, force_in_ecm,
                      joint_features, quaternion_rotation)
 from .ros import TOOL_POLL_S, WRENCH_COLUMNS, ToolWatch, force_message, wrench_features
 from .tools import (ARMS, MEASURED_CF, PREDICTOR_NODE_NAME, SHAFT_FRAME,
-                    sensor_node_names, shaft_namespace)
+                    is_hex10_model, sensor_node_names, shaft_namespace)
 
 
 @dataclass
@@ -83,7 +83,7 @@ class Predictor(Node):
         if self.inference_timer is not None:
             self.destroy_timer(self.inference_timer)
             self.inference_timer = None
-        if model is None:
+        if model is None or is_hex10_model(model):
             return
 
         filename = f'{model}.pt'

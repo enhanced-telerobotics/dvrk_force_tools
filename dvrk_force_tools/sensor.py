@@ -1,6 +1,7 @@
-"""Publish calibrated ForceN samples and handle hardware tare requests."""
+"""Publish calibrated serial sensor wrenches and status in ROS 2."""
 
 import argparse
+from pathlib import Path
 import sys
 
 import rclpy
@@ -11,24 +12,35 @@ from geometry_msgs.msg import WrenchStamped
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
-from .driver import Driver
-from .ros import force_message
-from .tools import MEASURED_CF, SHAFT_FRAME, model_id, sensor_node_name
+from .forcen import FORCEN_BAUD, ForceNDriver
+from .hex10 import HEX10_BAUD, HEX10_FRAME, Hex10Driver
+from .ros import wrench_message
+from .tools import HEX10_MODEL, MEASURED_CF, SHAFT_FRAME, is_hex10_model, model_id, sensor_node_name
 
 
 class Sensor(Node):
     def __init__(self, args, **kwargs):
         super().__init__(sensor_node_name(args.tool_model), **kwargs)
-        self.declare_parameter('serial_port', args.port)
-        self.declare_parameter('baud_rate', args.baud)
-        self.declare_parameter('frame_id', args.frame_id)
-        self.declare_parameter('tare_timeout', 60.0)
-        self.driver = Driver(self.get_parameter('serial_port').value,
-                             self.get_parameter('baud_rate').value,
-                             self.get_parameter('tare_timeout').value)
+        sensor_type = getattr(args, 'sensor_type', None)
+        hex10_model = is_hex10_model(args.tool_model)
+        default_port = f'/dev/{HEX10_MODEL}' if sensor_type == 'hex10' or hex10_model else '/dev/ttyACM0'
+        port = self.declare_parameter('serial_port', args.port or default_port).value
+        known_hex10 = hex10_model or Path(port).name == HEX10_MODEL
+        if known_hex10 and sensor_type == 'forcen':
+            raise ValueError(f'{HEX10_MODEL} requires the HEX10 reader')
+        use_hex10 = sensor_type == 'hex10' or known_hex10
+        default_baud = HEX10_BAUD if use_hex10 else FORCEN_BAUD
+        default_frame = HEX10_FRAME if use_hex10 else SHAFT_FRAME
+        baud = self.declare_parameter('baud_rate', args.baud if args.baud is not None else default_baud).value
+        self.declare_parameter('frame_id', args.frame_id if args.frame_id is not None else default_frame)
+        if use_hex10:
+            self.driver = Hex10Driver(port, baud)
+        else:
+            tare_timeout = self.declare_parameter('tare_timeout', 60.0).value
+            self.driver = ForceNDriver(port, baud, tare_timeout)
+            self.create_service(Trigger, 'rebias', self.rebias)
         self.publisher = self.create_publisher(WrenchStamped, MEASURED_CF, 10)
         self.status = self.create_publisher(String, 'status', 10)
-        self.create_service(Trigger, 'rebias', self.rebias)
         self.create_timer(.005, self.publish_samples)
         self.create_timer(.2, self.publish_status)
         self.previous_status = None
@@ -41,9 +53,10 @@ class Sensor(Node):
         return response
 
     def publish_samples(self):
-        for force in self.driver.take_samples():
-            msg = force_message(force, self.get_parameter('frame_id').value, self.get_clock().now().to_msg())
-            self.publisher.publish(msg)
+        frame = self.get_parameter('frame_id').value
+        for sample in self.driver.take_samples():
+            stamp = self.get_clock().now().to_msg()
+            self.publisher.publish(wrench_message(sample[:3], frame, stamp, torque=sample[3:] or None))
 
     def publish_status(self):
         state = self.driver.snapshot()['state']
@@ -75,10 +88,13 @@ def run_gui(node, model):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Forcen calibrated force sensor')
-    parser.add_argument('-p', '--port', default='/dev/ttyACM0')
-    parser.add_argument('--baud', type=int, default=115200)
-    parser.add_argument('--frame-id', default=SHAFT_FRAME)
+    parser = argparse.ArgumentParser(description='Publish calibrated ForceN or HEX10 measurements')
+    parser.add_argument('--sensor-type', choices=('forcen', 'hex10'),
+                        help=f'Defaults to HEX10 for device or tool {HEX10_MODEL}, otherwise ForceN')
+    parser.add_argument('-p', '--port',
+                        help=f'Device path. Defaults to /dev/{HEX10_MODEL} for HEX10 or /dev/ttyACM0 for ForceN')
+    parser.add_argument('--baud', type=int)
+    parser.add_argument('--frame-id')
     parser.add_argument('--tool-model', help='canonical tool ID for the managed sensor identity')
     parser.add_argument('--no-gui', action='store_true')
     args = parser.parse_args(remove_ros_args(sys.argv)[1:])

@@ -1,7 +1,6 @@
-import threading
-from dvrk_force_tools.driver import Driver
-from dvrk_force_tools.protocol import Framer, parse_sample
 import pytest
+
+from dvrk_force_tools.forcen import ForceNDriver, Framer, parse_sample
 
 
 def test_fragmentation():
@@ -11,7 +10,7 @@ def test_fragmentation():
 
 
 def test_tare_waits_for_completion():
-    d = Driver('unused')
+    d = ForceNDriver('unused')
     class Serial:
         def write(self, data):
             sent.append(data)
@@ -29,7 +28,7 @@ def test_tare_waits_for_completion():
 
 
 def test_tare_failure_does_not_restart():
-    d = Driver('unused')
+    d = ForceNDriver('unused')
     sent = []
     class Serial:
         def write(self, data):

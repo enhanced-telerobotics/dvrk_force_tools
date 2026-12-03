@@ -1,4 +1,4 @@
-"""Run the serial reader for each selected ForceN tool."""
+"""Run the serial reader for each selected force-sensing tool."""
 
 import rclpy
 from rclpy.executors import ExternalShutdownException

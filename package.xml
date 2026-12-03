@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>dvrk_force_tools</name><version>0.1.0</version>
-  <description>ROS 2 tools for dVRK ForceN sensors, including tool matching, a Qt GUI, and force prediction.</description>
+  <description>ROS 2 tools for dVRK ForceN and Resense HEX10 sensors, including tool matching, a Qt GUI, and ForceN prediction.</description>
   <maintainer email="erie_lab@example.com">erie_lab</maintainer>
   <license>Apache-2.0</license>
   <buildtool_depend>ament_python</buildtool_depend>

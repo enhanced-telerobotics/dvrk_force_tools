@@ -82,7 +82,7 @@ def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
     predictor = None
     readers = []
     shaft, ecm = [], []
-    monkeypatch.setattr(sensor_module, 'Driver', Mock())
+    monkeypatch.setattr(sensor_module, 'ForceNDriver', Mock())
 
     def reader_for(model, *, cli_args=None):
         args = SimpleNamespace(port='unused', baud=115200, frame_id='force_n_sensor', tool_model=model)

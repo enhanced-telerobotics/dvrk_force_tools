@@ -1,7 +1,7 @@
-"""ATI-style Sensor Stats / Interval Stats tabs with hardware Rebias."""
+"""Display live wrench data and serial statistics for the selected sensor."""
 from PyQt5 import QtWidgets, QtCore
 from pathlib import Path
-from .tools import ARMS, TOOL_MODELS
+from .tools import ARMS, HEX10_MODEL, TOOL_MODELS
 
 
 class Window(QtWidgets.QWidget):
@@ -11,9 +11,9 @@ class Window(QtWidgets.QWidget):
         arm = next((part for part in namespace.split('/')
                     if part in ARMS), None)
         device = Path(driver.port).name
-        tool = model or (device if device in TOOL_MODELS else None)
+        tool = model or (device if device in (*TOOL_MODELS, HEX10_MODEL) else None)
         identity = f"{arm or namespace} — {tool or device}"
-        self.setWindowTitle(f'Forcen Force Sensor — {identity}')
+        self.setWindowTitle(f'{driver.label} — {identity}')
         layout = QtWidgets.QVBoxLayout(self)
         self.identity = QtWidgets.QLabel(
             f"Arm: {arm or 'Unassigned'}    |    Tool: {tool or 'Unknown'}")
@@ -32,10 +32,10 @@ class Window(QtWidgets.QWidget):
         layout.addWidget(tabs)
         sensor = QtWidgets.QWidget()
         body = QtWidgets.QVBoxLayout(sensor)
-        measurement_note = QtWidgets.QLabel(
-            'Force is measured in newtons (N). Torque is not measured; displayed zeros are placeholders.')
-        measurement_note.setWordWrap(True)
-        body.addWidget(measurement_note)
+        if not driver.has_torque:
+            measurement_note = QtWidgets.QLabel('The torque row shows zeros for this force-only sensor.')
+            measurement_note.setWordWrap(True)
+            body.addWidget(measurement_note)
         self.table = QtWidgets.QTableWidget(2, 3)
         self.table.setHorizontalHeaderLabels(['X', 'Y', 'Z'])
         self.table.setVerticalHeaderLabels(['Force [N]', 'Torque [N·m]'])
@@ -49,16 +49,18 @@ class Window(QtWidgets.QWidget):
         self.info = QtWidgets.QLabel('Connecting')
         self.info.setWordWrap(True)
         body.addWidget(self.info)
-        self.button = QtWidgets.QPushButton('Zero force (hardware tare)')
-        self.button.setToolTip('Set the current unloaded force readings to zero using the sensor’s hardware tare.')
-        self.button.clicked.connect(self.rebias)
-        body.addWidget(self.button)
-        note = QtWidgets.QLabel(
-            'Allow at least 5 minutes of warm-up before zeroing.\n'
-            'Remove external loads and keep the tool still, then click “Zero force”.\n'
-            'Zero again after changing the tool’s orientation or cycling sensor power.')
-        note.setWordWrap(True)
-        body.addWidget(note)
+        self.button = None
+        if driver.supports_tare:
+            self.button = QtWidgets.QPushButton('Zero force (hardware tare)')
+            self.button.setToolTip('Set the current unloaded force readings to zero using the sensor’s hardware tare.')
+            self.button.clicked.connect(self.rebias)
+            body.addWidget(self.button)
+            note = QtWidgets.QLabel(
+                'Allow at least 5 minutes of warm-up before zeroing.\n'
+                'Remove external loads and keep the tool still, then click “Zero force”.\n'
+                'Zero again after changing the tool’s orientation or cycling sensor power.')
+            note.setWordWrap(True)
+            body.addWidget(note)
         body.addStretch()
         tabs.addTab(sensor, 'Sensor Stats')
         self.stats = QtWidgets.QLabel()
@@ -87,11 +89,14 @@ class Window(QtWidgets.QWidget):
         self.info.setText(data['state'])
         self.info.setStyleSheet('background: #b5e5b5; padding: 8px' if valid else
                                'background: #f0d0a0; padding: 8px')
-        self.button.setEnabled(valid)
-        for axis in range(3):
-            text = f"{data['force'][axis]:.6f}" if valid and data['force'] else '—'
-            self.table.setItem(0, axis, QtWidgets.QTableWidgetItem(text))
-            self.table.setItem(1, axis, QtWidgets.QTableWidgetItem('0.000000'))
+        if self.button is not None:
+            self.button.setEnabled(valid)
+        for row, values in enumerate((data['force'], data['torque'])):
+            for axis in range(3):
+                text = f'{values[axis]:.6f}' if valid and values is not None else '—'
+                if row == 1 and not self.driver.has_torque:
+                    text = '0.000000'
+                self.table.setItem(row, axis, QtWidgets.QTableWidgetItem(text))
         self.stats.setText(f"Samples: {data['count']}\nReceive rate: {data['hz']:.1f} Hz\n"
                            f"Min/max receive interval: {data['minimum']*1000:.2f} / {data['maximum']*1000:.2f} ms\n"
                            f"Last sample age: {data['age'] if data['age'] is not None else 'N/A'} s")

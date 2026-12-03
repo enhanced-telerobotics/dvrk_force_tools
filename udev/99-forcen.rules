@@ -1,11 +1,11 @@
-# Persistent Forcen sensor aliases, matched by unique USB serial number.
+# Persistent force sensor aliases, matched by unique USB serial number.
 # These rules identify tools owned by CWRU ERIE Lab
 # (Case Western Reserve University). Serial numbers are specific to these tools.
 # Add one rule per additional sensor, with a unique serial and alias.
 # Install into /etc/udev/rules.d/ following the repository README instructions.
 # Then reload rules with: sudo udevadm control --reload-rules
 # Reconnect the sensors to create their named aliases under /dev/.
-# Aliases use the ForceN model IDs from the dVRK custom tool index.
+# ForceN aliases use model IDs from the dVRK custom tool index.
 # They follow the sensors regardless of ttyACM numbering or USB port.
 
 # Classic LND, physical model 400006.
@@ -19,3 +19,6 @@ SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="0483", ATTRS{idProduct}==
 
 # Second Classic MBF, physical label 400172E (not an S-generation tool).
 SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", ATTRS{serial}=="205D358E4242", SYMLINK+="400872"
+
+# Cadiere Forceps (geared) with a Resense HEX10 ID 2, physical label 420949.
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000a", ATTRS{serial}=="E6632891E3474727", SYMLINK+="420949"
