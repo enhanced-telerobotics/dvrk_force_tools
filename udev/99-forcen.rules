@@ -20,5 +20,5 @@ SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="0483", ATTRS{idProduct}==
 # Second Classic MBF, physical label 400172E (not an S-generation tool).
 SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", ATTRS{serial}=="205D358E4242", SYMLINK+="400872"
 
-# Cadiere Forceps (geared) with a Resense HEX10 ID 2, physical label 420949.
-SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000a", ATTRS{serial}=="E6632891E3474727", SYMLINK+="420949"
+# Cadiere Forceps (geared) with a Resense HEX10, physical label 420949.
+SUBSYSTEM=="tty", KERNEL=="ttyACM*", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000a", ATTRS{serial}=="E6632891E3643425", SYMLINK+="420949"

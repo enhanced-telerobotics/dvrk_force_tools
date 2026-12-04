@@ -32,7 +32,7 @@ Reconnect the sensors and check the aliases. If serial access is denied, run
 | LND 420006 (non-geared) | `/dev/420906` | `206B35894242` |
 | MBF 400172 | `/dev/400972` | `209F35894242` |
 | MBF 400172E | `/dev/400872` | `205D358E4242` |
-| Cadiere Forceps HEX10 | `/dev/420949` | `E6632891E3474727` |
+| Cadiere Forceps HEX10 | `/dev/420949` | `E6632891E3643425` |
 
 ## Run the sensors
 
