@@ -79,6 +79,13 @@ def test_retained_selection_transfer_conflict_and_publisher_loss(tmp_path, monke
         assert not manager_node.readers.conflicts
         assert {process.command[process.command.index('--port') + 1]
                 for process in processes[-2:]} == {'/dev/400972', '/dev/400872'}
+
+        psm2.publish(String(data='CF_HEX10:420949[..]'))
+        until(lambda: set(manager_node.readers.readers) == {'400972', '420949'})
+        command = manager_node.readers.readers['420949'].process.command
+        assert command[command.index('--port') + 1] == '/dev/420949'
+        assert command[command.index('--tool-model') + 1] == '420949'
+        assert command[-1] == '__ns:=/PSM2/shaft'
     finally:
         if manager_node is not None:
             executor.remove_node(manager_node)

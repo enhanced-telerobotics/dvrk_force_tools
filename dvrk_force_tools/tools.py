@@ -8,7 +8,8 @@ MEASURED_CF = 'measured_cf'
 PREDICTOR_NODE_NAME = 'dvrk_force_predictor'
 SHAFT_FRAME = 'force_n_sensor'
 HEX10_MODEL = '420949'
-TOOL_MODELS = ('400906', '400972', '420906', '400872')
+HEX10_FRAME = 'HEX10'
+TOOL_MODELS = ('400906', '400972', '420906', '400872', HEX10_MODEL)
 DEFAULT_TOOL_MAP = [f'{model}={model}' for model in TOOL_MODELS]
 
 

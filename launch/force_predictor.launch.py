@@ -1,4 +1,4 @@
-"""Predict force for the active ForceN tool on each dVRK PSM."""
+"""Predict force for the active sensor tool on each dVRK PSM."""
 
 from pathlib import Path
 import sys
@@ -26,14 +26,16 @@ def start_predictors(context):
 
 
 def generate_launch_description():
-    local_python = Path.home() / 'Documents/envs/torch_stable/bin/python'
+    envs = Path.home() / 'Documents/envs'
+    local_pythons = (envs / name / 'bin/python' for name in ('torch_stable', 'torch'))
+    predictor_python = next((str(path) for path in local_pythons if path.is_file()), sys.executable)
     return LaunchDescription([
         DeclareLaunchArgument('arm', default_value='all', choices=['all', *ARMS],
                               description='Watch all PSMs or limit prediction to one arm.'),
         DeclareLaunchArgument('model_directory', default_value=str(model_directories('')[0]),
                               description='Checkpoint directory. See the README for the default search order.'),
         DeclareLaunchArgument('predictor_python',
-                              default_value=str(local_python) if local_python.is_file() else sys.executable,
+                              default_value=predictor_python,
                               description='Python interpreter with PyTorch and access to ROS 2.'),
         OpaqueFunction(function=start_predictors),
     ])
