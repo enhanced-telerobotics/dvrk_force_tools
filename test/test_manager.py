@@ -14,7 +14,7 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
-from saw_force_n.manager import Manager
+from dvrk_force_tools.manager import Manager
 
 
 def test_retained_selection_transfer_conflict_and_publisher_loss(tmp_path, monkeypatch):

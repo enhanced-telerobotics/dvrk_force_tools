@@ -14,13 +14,18 @@ WRENCH_COLUMNS = ('fx', 'fy', 'fz', 'tx', 'ty', 'tz')
 TOOL_POLL_S = 0.2
 
 
-def force_message(force, frame, stamp):
+def wrench_message(force, frame, stamp, *, torque=None):
     msg = WrenchStamped()
     msg.header.stamp = stamp
     msg.header.frame_id = frame
     msg.wrench.force.x, msg.wrench.force.y, msg.wrench.force.z = map(float, force)
-    # The sensor and the predictor provide force. Torque stays zero.
+    if torque is not None:
+        msg.wrench.torque.x, msg.wrench.torque.y, msg.wrench.torque.z = map(float, torque)
     return msg
+
+
+def force_message(force, frame, stamp):
+    return wrench_message(force, frame, stamp)
 
 
 def wrench_features(msg, frame):

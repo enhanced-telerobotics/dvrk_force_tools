@@ -18,9 +18,9 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
-from saw_force_n import sensor as sensor_module
-from saw_force_n.models import ForcePredictor
-from saw_force_n.predict import Predictor
+from dvrk_force_tools import sensor as sensor_module
+from dvrk_force_tools.models import ForcePredictor
+from dvrk_force_tools.predict import Predictor, model_directories
 
 
 def save_checkpoint(path, model='400872', gain=1.):
@@ -54,6 +54,19 @@ def test_checkpoint_rejects_wrong_tool(tmp_path):
         ForcePredictor(path, '400972')
 
 
+def test_default_model_directories_preserve_existing_checkpoints(tmp_path, monkeypatch):
+    config = tmp_path / 'config'
+    ros = tmp_path / 'ros'
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(config))
+    monkeypatch.setenv('ROS_HOME', str(ros))
+    default = config / 'dvrk_force_tools' / 'models'
+    expected = (default, ros / 'dvrk_force_tools' / 'models',
+                config / 'force_n' / 'models', ros / 'force_n' / 'models')
+    assert model_directories('') == expected
+    assert model_directories(str(default)) == expected
+    assert model_directories(tmp_path / 'custom') == (tmp_path / 'custom',)
+
+
 def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
     save_checkpoint(tmp_path / '400872.pt')
     save_checkpoint(tmp_path / '400972.pt', '400972', gain=2.)
@@ -69,18 +82,18 @@ def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
     predictor = None
     readers = []
     shaft, ecm = [], []
-    monkeypatch.setattr(sensor_module, 'Driver', Mock())
+    monkeypatch.setattr(sensor_module, 'ForceNDriver', Mock())
 
-    def reader_for(model):
+    def reader_for(model, *, cli_args=None):
         args = SimpleNamespace(port='unused', baud=115200, frame_id='force_n_sensor', tool_model=model)
-        reader = sensor_module.Sensor(args, namespace='/PSM2/shaft', context=context)
+        reader = sensor_module.Sensor(args, namespace='/PSM2/shaft', context=context, cli_args=cli_args)
         readers.append(reader)
         return reader
     try:
         tool = source.create_publisher(
             String, '/PSM2/tool_type', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
-        initial_reader = reader_for('400872')
+        initial_reader = reader_for('400872', cli_args=['--ros-args', '-r', '__node:=force_n_400872'])
         sensor = initial_reader.publisher
         assert sensor.topic_name == '/PSM2/shaft/measured_cf'
         outputs = source.get_publisher_names_and_types_by_node(initial_reader.get_name(), '/PSM2/shaft')

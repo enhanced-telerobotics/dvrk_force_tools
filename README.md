@@ -1,212 +1,134 @@
-# sawForceN / force_n
+# dvrk_force_tools
 
-ROS 2 driver and Qt GUI for the Forcen ASY-00032/3-001 calibrated force sensor
-(MAN-00017-001). Automatically matches sensors to dVRK PSM tool selections.
+ROS 2 drivers and a shared Qt GUI for ForceN and Resense HEX10 sensors, with
+automatic dVRK tool matching and ForceN prediction.
 
-## Build (Linux)
+## Build on Linux
 
-Use system Python with ROS 2 Jazzy, `rclpy`, `python3-serial`, and `python3-pyqt5`.
+Use ROS 2 Jazzy and system Python with `rclpy`, `python3-serial`, and `python3-pyqt5`.
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd ~/ros2_ws
-colcon build --packages-select force_n --symlink-install
+colcon build --packages-select dvrk_force_tools --symlink-install
 source install/setup.bash
 ```
 
-Rebuild and source the workspace after updates.
+## Build on Windows (PowerShell)
 
-## Windows (PowerShell)
-
-This is an `ament_python` package; no C++ compiler is required. On this PC,
-ROS 2 Jazzy, Python 3.12 and PyQt5 are installed under `C:\pixi_ws`.
-Use the existing ROS environment script and a regular build without
-`--symlink-install`:
+On the lab PC, ROS 2 Jazzy, Python 3.12 and PyQt5 are installed under
+`C:\pixi_ws`. Use the ROS environment script and a regular Colcon build.
 
 ```powershell
 . 'C:\Users\ERIE_Lab\bin\rosenv.ps1'
 cd C:\ros2_ws
 python -m pip install pyserial
-colcon build --packages-select force_n
+colcon build --packages-select dvrk_force_tools
 . 'C:\Users\ERIE_Lab\bin\rosenv.ps1'
-ros2 launch force_n force_publisher.launch.py
+ros2 launch dvrk_force_tools force_publisher.launch.py
 ```
 
-Add `gui:=false` for headless operation. In subsequent terminals, source
-`rosenv.ps1` and run the launch command. The package is installed under
-`C:\ros2_ws\install\force_n`; no repository-local activation script or virtual
-environment is needed.
-
-On Windows, the numeric device aliases in the table below resolve by USB
-serial number to their current COM ports; no udev installation is needed.
-Direct startup defaults to `/dev/400906`
-on Windows and `/dev/ttyACM0` on Linux. Missing or ambiguous sensors produce
-an error. To inspect devices or manually select a port:
+Windows resolves the numeric aliases below to COM ports by USB identity.
+The default ForceN port is `/dev/400906`. Run the commands below to list
+devices or start a standalone HEX10 reader.
 
 ```powershell
 python -m serial.tools.list_ports -v
-ros2 run force_n force_sensor --port /dev/400906
-ros2 run force_n force_sensor --port COM3 --no-gui
-python -m pytest -q test
+ros2 run dvrk_force_tools dvrk_force_sensor --port /dev/420949
+ros2 run dvrk_force_tools dvrk_force_sensor --sensor-type hex10 --port COM3 --no-gui
 ```
 
-COM numbers can change; aliases identify the lab sensors reliably. Stop the
-manager before starting manual readers.
+## USB device aliases
 
-## Sensor setup (Linux)
-
-Install [udev/99-forcen.rules](udev/99-forcen.rules) from this repository's root
-on each PC:
+On Linux, install the [udev rules](udev/99-forcen.rules) from the repository root.
 
 ```bash
 sudo install -m 0644 udev/99-forcen.rules /etc/udev/rules.d/99-forcen.rules
 sudo udevadm control --reload-rules
 ```
 
-Stop sensor readers, unplug and reconnect the sensors, then check
-`ls -l /dev/400* /dev/420*`. If serial access is denied, run
+Reconnect the sensors and check the aliases. If serial access is denied, run
 `sudo usermod -aG dialout "$USER"`, then log out and back in.
 
-The aliases identify the lab's physical sensors by USB serial number:
-
-| Physical tool | Tool-index device alias | USB serial number |
+| Tool | Device | USB serial |
 | --- | --- | --- |
 | LND 400006 | `/dev/400906` | `2084358A4242` |
 | LND 420006 (non-geared) | `/dev/420906` | `206B35894242` |
 | MBF 400172 | `/dev/400972` | `209F35894242` |
 | MBF 400172E | `/dev/400872` | `205D358E4242` |
+| Cadiere Forceps HEX10 | `/dev/420949` | `E6632891E3474727` |
 
-Device aliases use the custom ForceN model numbers defined in dVRK's tool
-index, as shown above. Both MBFs are Classic instruments; `400872` identifies
-the E-marked tool. Reinstall the rules, reload, and reconnect after alias changes.
+## Run the sensors
 
-## Automatic PSM matching
+### Automatic dVRK matching
 
-Start dVRK with the appropriate system configuration, then run:
+Start dVRK, then launch the manager. Add `gui:=false` for headless operation.
 
 ```bash
-ros2 launch force_n force_publisher.launch.py
+ros2 launch dvrk_force_tools force_publisher.launch.py
 ```
 
-Add `gui:=false` for headless operation. The manager watches
-`/PSM1/tool_type`, `/PSM2/tool_type`, and `/PSM3/tool_type`, including retained
-selections published before startup. A matching tool starts its sensor under
-`/<PSM>/shaft`. Moving the tool to another PSM stops the old reader before
-starting the new one. Removal, `ERROR`, an unregistered tool, or disappearance
-of the tool publisher from the ROS graph stops that arm's reader.
+The manager watches `/<PSM>/tool_type` and runs the matching reader under
+`/<PSM>/shaft`. Register ForceN tool IDs in dVRK's custom index, for example
+`MBF_FORCEN:400872[..]` for `/dev/400872`. To manage the HEX10, register tool
+`420949` and add `420949=420949` to the manager's `tool_map` alongside your
+ForceN entries. Run one manager and stop any manual readers for those sensors.
 
-Supported tool IDs are defined once in `TOOL_MODELS` in
-[saw_force_n/tools.py](saw_force_n/tools.py). The default mapping
-uses each model number as its device alias. Register each ID in dVRK's custom
-index without instance version fields. For example, `MBF_FORCEN:400872[..]`
-selects `/dev/400872`. No parameter file is needed.
+For HEX10, enable calibrated force/torque mode in the box. The **Matrix** LED
+should be on. The reader uses the legacy 28-byte USB stream.
 
-Each sensor has a distinct custom model. Explicit revision suffixes require an
-exact revision mapping; obsolete instance IDs such as `400972[2..2]` are rejected.
-Restart dVRK and the manager after migrating the IDs. Run one manager and stop
-manual readers first. If two PSMs report the same sensor ID, that reader stops
-until the conflict is resolved. Both MBFs can run simultaneously.
-Closing the manager stops its readers and GUIs. A closed or exited reader waits
-for an assignment change or manager restart; serial errors require a restart
-after resolving the problem. There is no automatic reconnect.
+### One sensor directly
 
-## ROS interface and rebias
-
-For a sensor matched to PSM1:
-
-| Topic / service | Type | Meaning |
-| --- | --- | --- |
-| `/PSM1/shaft/measured_cf` | `geometry_msgs/msg/WrenchStamped` | Calibrated force in N |
-| `/PSM1/shaft/status` | `std_msgs/msg/String` | Connection, tare, or error state |
-| `/PSM1/shaft/rebias` | `std_srvs/srv/Trigger` | Request hardware tare |
+Use the tool's device path and arm namespace. For example, to read MBF 400172E
+on PSM1, run:
 
 ```bash
-ros2 topic echo /PSM1/shaft/measured_cf
+ros2 run dvrk_force_tools dvrk_force_sensor --port /dev/400872 --ros-args -r __ns:=/PSM1/shaft
+```
+
+Use `/dev/420949` for HEX10. Add `--no-gui` before `--ros-args` for headless
+operation. Both sensors publish their wrench on `/<PSM>/shaft/measured_cf`.
+
+### Outputs and tare
+
+| Relative name | Meaning |
+| --- | --- |
+| `measured_cf` | `WrenchStamped` with force in N. HEX10 torque is in N·m. ForceN torque fields are zero placeholders. |
+| `status` | Connection, streaming, and error status. |
+| `rebias` | ForceN hardware tare service (`std_srvs/srv/Trigger`). |
+
+Tare with the tool unloaded and stationary. For HEX10, use the physical **Tara**
+button. For ForceN, allow at least five minutes of warm-up, then use the GUI
+button or the service below. Watch `status` for completion.
+
+```bash
 ros2 service call /PSM1/shaft/rebias std_srvs/srv/Trigger '{}'
 ```
 
-Force axes follow the sensor frame; no TF rotation is applied. Timestamps are
-ROS publication time. Torque fields are zero placeholders, not measurements.
+## ForceN prediction
 
-Warm up for at least five minutes and tare unloaded and stationary. Re-tare
-after orientation changes or power cycling. GUI Rebias and the ROS service
-request the same hardware tare; service success means accepted, not completed.
-Monitor `status` for Streaming or Error. Tare is explicit, never automatic, and
-force publication pauses during tare or errors. No software bias or EEPROM
-save is used. Closing the GUI or pressing Ctrl+C stops streaming and closes serial.
-
-## Corrected shaft and ECM force
-
-Run the sensor launch on the computer connected to ForceN.
+With a ForceN reader running, launch the predictor on the same ROS domain.
 
 ```bash
-ros2 launch force_n force_publisher.launch.py gui:=false
+ros2 launch dvrk_force_tools force_predictor.launch.py
 ```
 
-Run the predictor on either computer. One launch watches PSM1, PSM2, and
-PSM3, and loads a checkpoint when a tool is selected. Add `arm:=PSM2` to
-watch just one arm. When using separate computers, configure them for the
-same ROS 2 domain and network discovery, and synchronize their clocks.
+Add `arm:=PSM1` to select one arm or `predictor_python:=/path/to/python` to
+select an interpreter with ROS 2 and PyTorch. If running the sensor manually,
+pass `--tool-model` and use the matching `/<PSM>/shaft` namespace.
 
-```bash
-ros2 launch force_n force_predictor.launch.py
-```
+Store format-version-1 checkpoints by tool ID, for example
+`~/.config/dvrk_force_tools/models/400872.pt`. The predictor also searches
+`dvrk_force_tools/models/` under `ROS_HOME` and the legacy `force_n/models/`
+directories. Set `model_directory:=/path/to/models` to use a custom directory.
 
-On the lab PC, the launch defaults to
-`~/Documents/envs/torch_stable/bin/python`. On other hosts, it uses the
-launch interpreter if that environment is absent. Set `predictor_python`
-to override it with a Python interpreter that has PyTorch and ROS 2 access.
+- `/<PSM>/shaft/predicted_cf` publishes corrected force in the sensor shaft frame.
+- `/<PSM>/measured_cf` publishes corrected force in the ECM frame when dVRK
+  provides the registered pose.
 
-On the predictor computer, place portable format-version-1 checkpoints in
-`${XDG_CONFIG_HOME:-$HOME/.config}/force_n/models/`. The default also
-searches `${ROS_HOME:-$HOME/.ros}/force_n/models/` when the matching model
-is absent from the config directory. Set `model_directory` to search a
-different directory. Each predictor
-watches `/<PSM>/tool_type`. For example, `MBF_FORCEN:400872[..]` selects
-`400872.pt`. Exact revisions use filenames such as `400872[2].pt`. The
-checkpoint's `tool_type` or `tool_types` metadata must match the selected ID.
-FCN, Transformer, and ridge checkpoints with shaft-frame outputs in newtons
-are supported. Restart the predictor or reselect the tool to reload a model.
+## Code
 
-The sensor publishes one raw stream on `/<PSM>/shaft/measured_cf`. The
-predictor uses the dVRK tool selection to choose the model and waits for its
-reader to own that stream before processing it. The manager supplies the
-reader identity automatically. When starting a reader manually for prediction,
-pass `--tool-model` and use the same `/<PSM>/shaft` namespace.
-
-| Topic for PSM1 | Type | Meaning |
-| --- | --- | --- |
-| `/PSM1/shaft/predicted_cf` | `geometry_msgs/msg/WrenchStamped` | Corrected force in N in the `force_n_sensor` shaft frame |
-| `/PSM1/measured_cf` | `geometry_msgs/msg/WrenchStamped` | Corrected force in N in the registered `ECM` camera frame |
-
-The predictor uses the checkpoint's sample period and feature order. It reads
-the calibrated wrench and the named fields needed from `/<PSM>/measured_js`
-and `/<PSM>/jaw/measured_js`. A temporal model waits for a full window and
-clears its history across input gaps. Output uses the source wrench timestamp
-and the recorded training sign. Torque fields are zero placeholders.
-
-The ECM output uses `/<PSM>/measured_cp` when dVRK registers the PSM to ECM
-through the SUJ. The registered pose and `/<PSM>/local/measured_cp` yield the
-base registration by cancelling their shared tool-tip rotation. The first
-four modified DH links yield the shaft rotation. The default sensor-to-roll
-rotation is identity, matching the ForceN training extractor. A checkpoint
-can supply a calibrated `roll_R_sensor_xyzw` quaternion.
-
-
-## Direct commands
-
-`ros2 run force_n force_publisher` starts the dVRK tool manager.
-`ros2 run force_n force_sensor` opens a single serial sensor. Pass `--port`
-to select its device.
-`ros2 run force_n force_predictor --arm PSM1` runs prediction for one arm
-when the executable's Python has PyTorch. The predictor launch selects the
-lab's PyTorch interpreter by default.
-
-## Code layout
-
-| Module | Responsibility |
-| --- | --- |
-| [sensor.py](saw_force_n/sensor.py) | Publishes calibrated force and exposes hardware tare. Uses `driver.py`, `protocol.py`, and `gui.py` for serial I/O and the optional UI. |
-| [manager.py](saw_force_n/manager.py) | Watches dVRK selections and hands serial process ownership to `readers.py`. |
-| [predict.py](saw_force_n/predict.py) | Selects checkpoints and publishes corrected shaft and ECM force. Uses `models.py` for inference and `frames.py` for kinematics. |
-| [tools.py](saw_force_n/tools.py), [ros.py](saw_force_n/ros.py) | Shared tool IDs, topic and frame names, wrench message handling, and subscriptions to retained tool selections. |
+The shared ROS node is in [sensor.py](dvrk_force_tools/sensor.py), the shared
+serial worker is in [serial_reader.py](dvrk_force_tools/serial_reader.py), and
+the sensor protocols are in [forcen.py](dvrk_force_tools/forcen.py) and
+[hex10.py](dvrk_force_tools/hex10.py).

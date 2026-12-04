@@ -1,17 +1,19 @@
-"""dVRK arms, ForceN tool IDs, device aliases, and topic names."""
+"""dVRK arms, tool IDs, device aliases, and topic names."""
 
 import re
 
 
 ARMS = ('PSM1', 'PSM2', 'PSM3')
 MEASURED_CF = 'measured_cf'
+PREDICTOR_NODE_NAME = 'dvrk_force_predictor'
 SHAFT_FRAME = 'force_n_sensor'
+HEX10_MODEL = '420949'
 TOOL_MODELS = ('400906', '400972', '420906', '400872')
 DEFAULT_TOOL_MAP = [f'{model}={model}' for model in TOOL_MODELS]
 
 
 def parse_tool_map(entries):
-    """Map ForceN models, optionally with an exact revision, to /dev aliases."""
+    """Map sensor models, optionally with an exact revision, to /dev aliases."""
     result = {}
     for entry in entries:
         model, separator, alias = entry.partition('=')
@@ -52,9 +54,19 @@ def shaft_namespace(arm):
     return f'/{arm}/shaft'
 
 
-def sensor_node_name(model):
+def is_hex10_model(model):
+    return (model or '').split('[', 1)[0] == HEX10_MODEL
+
+
+def sensor_node_name(model, *, legacy=False):
     """Identify the sensor process on the shared shaft topic."""
+    name = 'force_n' if legacy else 'dvrk_force_sensor'
     if model is None:
-        return 'force_n'
+        return name
     token = model.replace('[', '_rev_').rstrip(']')
-    return f'force_n_{token}'
+    return f'{name}_{token}'
+
+
+def sensor_node_names(model):
+    """Names used by the current reader and the earlier Windows reader."""
+    return sensor_node_name(model), sensor_node_name(model, legacy=True)

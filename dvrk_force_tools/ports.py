@@ -3,13 +3,16 @@ import os
 
 from serial.tools import list_ports
 
+from .tools import HEX10_MODEL
+
 
 # Keep these identities in sync with udev/99-forcen.rules.
-TOOL_SERIALS = {
-    '400906': '2084358A4242',
-    '420906': '206B35894242',
-    '400972': '209F35894242',
-    '400872': '205D358E4242',
+TOOL_USB_IDS = {
+    '400906': (0x0483, 0x5740, '2084358A4242'),
+    '420906': (0x0483, 0x5740, '206B35894242'),
+    '400972': (0x0483, 0x5740, '209F35894242'),
+    '400872': (0x0483, 0x5740, '205D358E4242'),
+    HEX10_MODEL: (0x2E8A, 0x000A, 'E6632891E3474727'),
 }
 
 
@@ -22,15 +25,15 @@ def resolve_port(port):
     if os.name != 'nt':
         return port
     tool = port.removeprefix('/dev/')
-    if tool not in TOOL_SERIALS:
+    if tool not in TOOL_USB_IDS:
         if port.startswith('/dev/'):
             raise ValueError(f'{port} is a Linux device path; use a Windows COM port or lab tool alias')
         return port
+    identity = TOOL_USB_IDS[tool]
     matches = [p.device for p in list_ports.comports()
-               if p.vid == 0x0483 and p.pid == 0x5740
-               and p.serial_number == TOOL_SERIALS[tool]]
+               if (p.vid, p.pid, p.serial_number) == identity]
     if len(matches) != 1:
         raise ValueError(
-            f'{tool}: expected one USB sensor with serial {TOOL_SERIALS[tool]}, '
+            f'{tool}: expected one USB sensor with serial {identity[2]}, '
             f'found {len(matches)}. Connect the tool or specify --port COM<number>.')
     return matches[0]

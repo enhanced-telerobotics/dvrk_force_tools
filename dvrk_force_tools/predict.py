@@ -19,7 +19,8 @@ from sensor_msgs.msg import JointState
 from .frames import (ARM_COLUMNS, JAW_COLUMNS, SHAFT_JOINTS, force_in_ecm,
                      joint_features, quaternion_rotation)
 from .ros import TOOL_POLL_S, WRENCH_COLUMNS, ToolWatch, force_message, wrench_features
-from .tools import ARMS, MEASURED_CF, SHAFT_FRAME, sensor_node_name, shaft_namespace
+from .tools import (ARMS, MEASURED_CF, PREDICTOR_NODE_NAME, SHAFT_FRAME,
+                    is_hex10_model, sensor_node_names, shaft_namespace)
 
 
 @dataclass
@@ -31,15 +32,19 @@ class Sample:
 
 
 def model_directories(directory):
-    config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'force_n' / 'models'
-    ros = Path(os.environ.get('ROS_HOME') or Path.home() / '.ros') / 'force_n' / 'models'
-    requested = Path(directory).expanduser() if directory else config
-    return (config, ros) if requested == config else (requested,)
+    config_home = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
+    ros_home = Path(os.environ.get('ROS_HOME') or Path.home() / '.ros')
+    default = config_home / 'dvrk_force_tools' / 'models'
+    requested = Path(directory).expanduser() if directory else default
+    if requested != default:
+        return (requested,)
+    return (default, ros_home / 'dvrk_force_tools' / 'models',
+            config_home / 'force_n' / 'models', ros_home / 'force_n' / 'models')
 
 
 class Predictor(Node):
     def __init__(self, arm, model_directory='', **kwargs):
-        super().__init__('force_n_predictor', namespace=shaft_namespace(arm), **kwargs)
+        super().__init__(PREDICTOR_NODE_NAME, namespace=shaft_namespace(arm), **kwargs)
         self.arm = arm
         self.model_dirs = model_directories(model_directory)
         self.sensor_frame = self.declare_parameter('sensor_frame', SHAFT_FRAME).value
@@ -78,7 +83,7 @@ class Predictor(Node):
         if self.inference_timer is not None:
             self.destroy_timer(self.inference_timer)
             self.inference_timer = None
-        if model is None:
+        if model is None or is_hex10_model(model):
             return
 
         filename = f'{model}.pt'
@@ -130,7 +135,7 @@ class Predictor(Node):
         if len(publishers) == 1:
             publisher = publishers[0]
             if (publisher.node_namespace == self.get_namespace()
-                    and publisher.node_name == sensor_node_name(models[self.arm])):
+                    and publisher.node_name in sensor_node_names(models[self.arm])):
                 gid = tuple(publisher.endpoint_gid)
         self.set_sensor(gid)
 
@@ -268,7 +273,7 @@ def main():
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     except Exception as exc:
-        get_logger('force_n_predictor').error(f'{args.arm} prediction stopped: {exc}')
+        get_logger(PREDICTOR_NODE_NAME).error(f'{args.arm} prediction stopped: {exc}')
         raise SystemExit(1) from None
     finally:
         if node is not None:

@@ -3,11 +3,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from saw_force_n import driver, ports
+from dvrk_force_tools import ports, serial_reader
+from dvrk_force_tools.forcen import ForceNDriver
 
 
-def sensor(device='COM12', serial='2084358A4242'):
-    return SimpleNamespace(device=device, vid=0x0483, pid=0x5740,
+def sensor(device='COM12', serial='2084358A4242', *, vid=0x0483, pid=0x5740):
+    return SimpleNamespace(device=device, vid=vid, pid=pid,
                            serial_number=serial)
 
 
@@ -56,7 +57,7 @@ def test_windows_model_aliases(monkeypatch, model, serial):
 def test_windows_driver_reads_from_resolved_com_port(monkeypatch):
     monkeypatch.setattr(ports, 'os', SimpleNamespace(name='nt'))
     monkeypatch.setattr(ports.list_ports, 'comports', lambda: [sensor()])
-    worker = driver.Driver('/dev/400906')
+    worker = ForceNDriver('/dev/400906')
     connection = MagicMock()
     connection.__enter__.return_value = connection
     connection.in_waiting = 64
@@ -71,7 +72,7 @@ def test_windows_driver_reads_from_resolved_com_port(monkeypatch):
 
     connection.read.side_effect = read
     open_serial = MagicMock(return_value=connection)
-    monkeypatch.setattr(driver.serial, 'Serial', open_serial)
+    monkeypatch.setattr(serial_reader.serial, 'Serial', open_serial)
     worker.run()
 
     open_serial.assert_called_once_with('COM12', 115200, timeout=.1, write_timeout=1, exclusive=True)
@@ -79,3 +80,12 @@ def test_windows_driver_reads_from_resolved_com_port(monkeypatch):
     assert worker.snapshot()['state'] == 'Stopped'
     connection.write.assert_called_with(b'<SDM0>')
     connection.__exit__.assert_called_once_with(None, None, None)
+
+
+def test_windows_hex10_alias_matches_resense_usb_identity(monkeypatch):
+    monkeypatch.setattr(ports, 'os', SimpleNamespace(name='nt'))
+    serial = 'E6632891E3474727'
+    devices = [sensor('COM3', serial), sensor('COM12', serial, vid=0x2E8A, pid=0x000A)]
+    monkeypatch.setattr(ports.list_ports, 'comports', lambda: devices)
+    assert ports.resolve_port('/dev/420949') == 'COM12'
+    assert ports.resolve_port('420949') == 'COM12'
