@@ -1,7 +1,7 @@
 """Display live wrench data and serial statistics for the selected sensor."""
 from PyQt5 import QtWidgets, QtCore
 from pathlib import Path
-from .tools import ARMS, HEX10_MODEL, TOOL_MODELS
+from .tools import ARMS, TOOL_MODELS
 
 
 class Window(QtWidgets.QWidget):
@@ -11,7 +11,7 @@ class Window(QtWidgets.QWidget):
         arm = next((part for part in namespace.split('/')
                     if part in ARMS), None)
         device = Path(driver.port).name
-        tool = model or (device if device in (*TOOL_MODELS, HEX10_MODEL) else None)
+        tool = model or (device if device in TOOL_MODELS else None)
         identity = f"{arm or namespace} — {tool or device}"
         self.setWindowTitle(f'{driver.label} — {identity}')
         layout = QtWidgets.QVBoxLayout(self)

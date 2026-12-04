@@ -1,7 +1,7 @@
 # dvrk_force_tools
 
 ROS 2 drivers and a shared Qt GUI for ForceN and Resense HEX10 sensors, with
-automatic dVRK tool matching and ForceN prediction.
+automatic dVRK tool matching and force prediction.
 
 ## Build on Linux
 
@@ -69,10 +69,11 @@ ros2 launch dvrk_force_tools force_publisher.launch.py
 ```
 
 The manager watches `/<PSM>/tool_type` and runs the matching reader under
-`/<PSM>/shaft`. Register ForceN tool IDs in dVRK's custom index, for example
-`MBF_FORCEN:400872[..]` for `/dev/400872`. To manage the HEX10, register tool
-`420949` and add `420949=420949` to the manager's `tool_map` alongside your
-ForceN entries. Run one manager and stop any manual readers for those sensors.
+`/<PSM>/shaft`. It supports the tool IDs in the USB alias table by default.
+Register these IDs in dVRK's custom index and check that each arm reports
+the installed tool. For example, `CF_HEX10:420949[..]` selects the HEX10
+reader on `/dev/420949`. Run one manager and stop any manual readers for
+those sensors.
 
 For HEX10, enable calibrated force/torque mode in the box. The **Matrix** LED
 should be on. The reader uses the legacy 28-byte USB stream.
@@ -105,9 +106,10 @@ button or the service below. Watch `status` for completion.
 ros2 service call /PSM1/shaft/rebias std_srvs/srv/Trigger '{}'
 ```
 
-## ForceN prediction
+## Force prediction
 
-With a ForceN reader running, launch the predictor on the same ROS domain.
+With a ForceN or HEX10 reader running, launch the predictor on the same ROS
+domain.
 
 ```bash
 ros2 launch dvrk_force_tools force_predictor.launch.py
@@ -117,10 +119,14 @@ Add `arm:=PSM1` to select one arm or `predictor_python:=/path/to/python` to
 select an interpreter with ROS 2 and PyTorch. If running the sensor manually,
 pass `--tool-model` and use the matching `/<PSM>/shaft` namespace.
 
-Store format-version-1 checkpoints by tool ID, for example
-`~/.config/dvrk_force_tools/models/400872.pt`. The predictor also searches
-`dvrk_force_tools/models/` under `ROS_HOME` and the legacy `force_n/models/`
-directories. Set `model_directory:=/path/to/models` to use a custom directory.
+Store format-version-1 checkpoints by tool ID, such as `400872.pt` for ForceN
+or `420949.pt` for HEX10 under `~/.config/dvrk_force_tools/models/`. The predictor
+expects `force_n_sensor` for ForceN and `HEX10` for HEX10 by default. A HEX10
+checkpoint can use the calibrated torque inputs `tx`, `ty`, and `tz` in N·m.
+The predictor also searches `dvrk_force_tools/models/` under `ROS_HOME` and
+the legacy `force_n/models/` directories. Set
+`model_directory:=/path/to/models` to use a custom directory. Restart the
+predictor if you add a checkpoint while its tool is already selected.
 
 - `/<PSM>/shaft/predicted_cf` publishes corrected force in the sensor shaft frame.
 - `/<PSM>/measured_cf` publishes corrected force in the ECM frame when dVRK

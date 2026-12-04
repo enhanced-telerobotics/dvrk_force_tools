@@ -1,4 +1,4 @@
-"""Automatically match registered ForceN tools to the PSM reporting them."""
+"""Automatically match registered force sensors to the PSM reporting them."""
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument

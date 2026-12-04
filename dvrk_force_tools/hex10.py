@@ -7,7 +7,6 @@ from .serial_reader import SerialReader
 
 
 HEX10_BAUD = 2_000_000
-HEX10_FRAME = 'HEX10'
 PACKET = Struct('<7f')
 
 

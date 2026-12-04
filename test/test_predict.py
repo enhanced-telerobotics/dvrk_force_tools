@@ -23,13 +23,13 @@ from dvrk_force_tools.models import ForcePredictor
 from dvrk_force_tools.predict import Predictor, model_directories
 
 
-def save_checkpoint(path, model='400872', gain=1.):
+def save_checkpoint(path, tool_type='MBF_FORCEN:400872[..]', gain=1., *, sensor_column='fx'):
     torch.save({
         'format_version': 1,
         'metadata': {
             'model_config': {'model_type': 'ridge'},
-            'tool_type': f'MBF_FORCEN:{model}[..]',
-            'input_columns': ['jaw_effort', 'fx', 'roll_position'],
+            'tool_type': tool_type,
+            'input_columns': ['jaw_effort', sensor_column, 'roll_position'],
             'target_frame': 'shaft',
             'target_units': 'N',
             'sequence_length': 1,
@@ -69,7 +69,8 @@ def test_default_model_directories_preserve_existing_checkpoints(tmp_path, monke
 
 def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
     save_checkpoint(tmp_path / '400872.pt')
-    save_checkpoint(tmp_path / '400972.pt', '400972', gain=2.)
+    save_checkpoint(tmp_path / '400972.pt', 'MBF_FORCEN:400972[..]', gain=2.)
+    save_checkpoint(tmp_path / '420949.pt', 'CF_HEX10:420949[..]', gain=3., sensor_column='tx')
     monkeypatch.setenv('ROS_LOG_DIR', str(tmp_path))
     monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
     domain = 100 + os.getpid() % 130
@@ -83,9 +84,10 @@ def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
     readers = []
     shaft, ecm = [], []
     monkeypatch.setattr(sensor_module, 'ForceNDriver', Mock())
+    monkeypatch.setattr(sensor_module, 'Hex10Driver', Mock())
 
     def reader_for(model, *, cli_args=None):
-        args = SimpleNamespace(port='unused', baud=115200, frame_id='force_n_sensor', tool_model=model)
+        args = SimpleNamespace(port='unused', baud=None, frame_id=None, tool_model=model)
         reader = sensor_module.Sensor(args, namespace='/PSM2/shaft', context=context, cli_args=cli_args)
         readers.append(reader)
         return reader
@@ -117,12 +119,13 @@ def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
                 executor.spin_once(timeout_sec=0.01)
             assert predicate()
 
-        def publish_samples(global_frame='ECM', *, reader=sensor):
+        def publish_samples(global_frame='ECM', *, reader=sensor, sensor_frame='force_n_sensor', torque_x=0.):
             stamp = source.get_clock().now().to_msg()
             wrench = WrenchStamped()
             wrench.header.stamp = stamp
-            wrench.header.frame_id = 'force_n_sensor'
+            wrench.header.frame_id = sensor_frame
             wrench.wrench.force.x = 2.
+            wrench.wrench.torque.x = torque_x
             joints = JointState(name=['roll', 'yaw', 'pitch'], position=[0., -1.5708, 1.5708])
             joints.header.stamp = stamp
             arm.publish(joints)
@@ -186,6 +189,25 @@ def test_shaft_and_ecm_output_for_active_tool(tmp_path, monkeypatch):
         spin_until(lambda: len(shaft) == 3 and len(ecm) == 2)
         assert shaft[-1].header.stamp == ecm[-1].header.stamp == stamp
         assert shaft[-1].wrench.force.x == 4.
+
+        tool.publish(String(data='CF_HEX10:420949[..]'))
+        spin_until(lambda: predictor.tools.models['PSM2'] == '420949' and predictor.sensor_sub is None)
+        readers[-1].destroy_node()
+        readers.pop()
+        hex10 = reader_for('420949')
+        hex10_frame = hex10.get_parameter('frame_id').value
+        assert hex10_frame == 'HEX10'
+        spin_until(lambda: hex10.publisher.get_subscription_count())
+        stamp = publish_samples(reader=hex10.publisher, sensor_frame=hex10_frame, torque_x=.5)
+        spin_until(lambda: len(shaft) == 4 and len(ecm) == 3)
+        assert shaft[-1].header.frame_id == hex10_frame
+        assert ecm[-1].header.frame_id == 'ECM'
+        assert shaft[-1].header.stamp == ecm[-1].header.stamp == stamp
+        np.testing.assert_allclose([shaft[-1].wrench.force.x, shaft[-1].wrench.force.y,
+                                    shaft[-1].wrench.force.z], [1.5, 0, 9])
+        # dVRK's rounded DH angles leave a small residual on the nominal zero axis.
+        np.testing.assert_allclose([ecm[-1].wrench.force.x, ecm[-1].wrench.force.y,
+                                    ecm[-1].wrench.force.z], [9, 1.5, 0], atol=5e-5)
 
         source.destroy_publisher(tool)
         spin_until(lambda: predictor.model is None and predictor.tools.models['PSM2'] is None)

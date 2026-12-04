@@ -15,10 +15,11 @@ from std_msgs.msg import String
 from std_srvs.srv import Trigger
 
 from .forcen import FORCEN_BAUD, ForceNDriver
-from .hex10 import HEX10_BAUD, HEX10_FRAME, Hex10Driver
+from .hex10 import HEX10_BAUD, Hex10Driver
 from .ports import default_port
 from .ros import wrench_message
-from .tools import HEX10_MODEL, MEASURED_CF, SHAFT_FRAME, is_hex10_model, model_id, sensor_node_name
+from .tools import (HEX10_FRAME, HEX10_MODEL, MEASURED_CF, SHAFT_FRAME, is_hex10_model,
+                    model_id, sensor_node_name)
 
 
 class Sensor(Node):

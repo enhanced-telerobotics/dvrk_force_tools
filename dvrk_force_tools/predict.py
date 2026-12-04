@@ -1,4 +1,4 @@
-"""Select a model from dVRK tool events and publish corrected ForceN force."""
+"""Select a checkpoint from dVRK tool events and publish corrected force."""
 
 import argparse
 from dataclasses import dataclass
@@ -19,7 +19,7 @@ from sensor_msgs.msg import JointState
 from .frames import (ARM_COLUMNS, JAW_COLUMNS, SHAFT_JOINTS, force_in_ecm,
                      joint_features, quaternion_rotation)
 from .ros import TOOL_POLL_S, WRENCH_COLUMNS, ToolWatch, force_message, wrench_features
-from .tools import (ARMS, MEASURED_CF, PREDICTOR_NODE_NAME, SHAFT_FRAME,
+from .tools import (ARMS, HEX10_FRAME, MEASURED_CF, PREDICTOR_NODE_NAME, SHAFT_FRAME,
                     is_hex10_model, sensor_node_names, shaft_namespace)
 
 
@@ -47,7 +47,7 @@ class Predictor(Node):
         super().__init__(PREDICTOR_NODE_NAME, namespace=shaft_namespace(arm), **kwargs)
         self.arm = arm
         self.model_dirs = model_directories(model_directory)
-        self.sensor_frame = self.declare_parameter('sensor_frame', SHAFT_FRAME).value
+        self.sensor_frame_override = self.declare_parameter('sensor_frame', '').value
         self.base_frame = self.declare_parameter('psm_base_frame', f'{arm}_base').value
         self.ecm_frame = self.declare_parameter('ecm_frame', 'ECM').value
         self.stale_timeout = self.declare_parameter('stale_timeout_s', 0.1).value
@@ -83,7 +83,7 @@ class Predictor(Node):
         if self.inference_timer is not None:
             self.destroy_timer(self.inference_timer)
             self.inference_timer = None
-        if model is None or is_hex10_model(model):
+        if model is None:
             return
 
         filename = f'{model}.pt'
@@ -111,6 +111,8 @@ class Predictor(Node):
             return
 
         self.model = predictor
+        default_frame = HEX10_FRAME if is_hex10_model(model) else SHAFT_FRAME
+        self.sensor_frame = self.sensor_frame_override or default_frame
         self.roll_R_sensor = roll_R_sensor
         self.arm_columns = tuple(c for c in columns if c in ARM_COLUMNS)
         self.jaw_columns = tuple(c for c in columns if c in JAW_COLUMNS)
