@@ -15,6 +15,7 @@ from rclpy.context import Context
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.time import Time
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
@@ -23,7 +24,8 @@ from dvrk_force_tools.models import ForcePredictor
 from dvrk_force_tools.predict import Predictor, model_directories
 
 
-def save_checkpoint(path, tool_type='MBF_FORCEN:400872[..]', gain=1., *, sensor_column='fx'):
+def save_checkpoint(path, tool_type='MBF_FORCEN:400872[..]', gain=1., *, sensor_column='fx',
+                    sequence_length=1):
     torch.save({
         'format_version': 1,
         'metadata': {
@@ -32,7 +34,7 @@ def save_checkpoint(path, tool_type='MBF_FORCEN:400872[..]', gain=1., *, sensor_
             'input_columns': ['jaw_effort', sensor_column, 'roll_position'],
             'target_frame': 'shaft',
             'target_units': 'N',
-            'sequence_length': 1,
+            'sequence_length': sequence_length,
             'sample_period_s': 0.01,
         },
         'state_dict': {
@@ -52,6 +54,98 @@ def test_checkpoint_rejects_wrong_tool(tmp_path):
     save_checkpoint(path)
     with pytest.raises(ValueError, match='does not match 400972'):
         ForcePredictor(path, '400972')
+
+
+def test_short_gap_keeps_consistent_grid_and_long_gap_restarts_window(tmp_path):
+    path = tmp_path / '400872.pt'
+    save_checkpoint(path, sequence_length=16)
+    predictor = ForcePredictor(path, '400872')
+    epoch = 1_796_427_256
+    for i in range(16):
+        result = predictor.predict([0., float(i), 0.], epoch + i * .01)
+    np.testing.assert_allclose(result, [15., 0., 0.], atol=1e-4)
+
+    # Reproduce the 25.108 ms sensor gap that used to clear the live window.
+    result = predictor.predict([0., 17.5108, 0.], epoch + .175108)
+    np.testing.assert_allclose(result, [17., 0., 0.], atol=1e-4)
+    assert predictor.window_gap_ns is None
+    assert abs(predictor.prediction_stamp_ns - (epoch * 10**9 + 170_000_000)) <= 512
+    assert predictor.predict([0., 17.55, 0.], epoch + .1755) is None
+    assert predictor.predict([0., 23., 0.], epoch + .23) is None
+    assert predictor.window_gap_ns > 50_000_000
+    for i in range(1, 16):
+        result = predictor.predict([0., 23. + i, 0.], epoch + .23 + i * .01)
+        if i < 15:
+            assert result is None
+    np.testing.assert_allclose(result, [38., 0., 0.], atol=1e-4)
+
+
+def test_tick_drains_the_samples_between_ticks_without_a_window_reset(tmp_path, monkeypatch):
+    save_checkpoint(tmp_path / '400872.pt', sequence_length=16)
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    monkeypatch.setenv('ROS_LOG_DIR', str(tmp_path))
+    context = Context()
+    domain = 100 + os.getpid() % 130
+    if domain == int(os.environ.get('ROS_DOMAIN_ID', '0')):
+        domain = 99
+    context.init(args=[], domain_id=domain)
+    predictor = Predictor('PSM1', tmp_path, context=context)
+    try:
+        predictor.select_model('PSM1', '400872')
+        assert predictor.model is not None
+        predictor.out_shaft = Mock()
+        predictor.model.infer = Mock(wraps=predictor.model.infer)
+        gid = (1,)
+        predictor.sensor_gid = gid
+        reference = 1_796_430_339_431_158_041
+        current = reference
+        monkeypatch.setattr(predictor, 'get_clock', lambda: SimpleNamespace(
+            now=lambda: Time(nanoseconds=current)))
+
+        def receive(ns, force):
+            nonlocal current
+            current = ns
+            stamp = Time(nanoseconds=ns).to_msg()
+            arm = JointState(name=['roll', 'yaw', 'pitch'], position=[0., 0., 0.])
+            arm.header.stamp = stamp
+            predictor.on_arm(arm)
+            jaw = JointState(name=['jaw'], effort=[0.])
+            jaw.header.stamp = stamp
+            predictor.on_jaw(jaw)
+            wrench = WrenchStamped()
+            wrench.header.stamp = stamp
+            wrench.header.frame_id = 'force_n_sensor'
+            wrench.wrench.force.x = force
+            predictor.on_sensor(wrench, gid)
+
+        for i in range(-15, 1):
+            receive(reference + i * 10_000_000, 2.)
+            predictor.tick()
+        assert predictor.out_shaft.publish.call_count == 1
+
+        # Actual sample timestamps around the captured 30.000741 ms reset.
+        for delta in (9_868_036, 19_936_612, 30_000_741):
+            receive(reference + delta, 3.)
+        predictor.tick()
+        assert predictor.out_shaft.publish.call_count == predictor.model.infer.call_count == 2
+        assert predictor.model.window_gap_ns is None
+        assert not predictor.pending_inputs
+        wrench = predictor.out_shaft.publish.call_args.args[0]
+        assert wrench.wrench.force.x == pytest.approx(3.)
+        assert abs(Time.from_msg(wrench.header.stamp).nanoseconds - reference - 30_000_000) <= 512
+        predictor.tick()
+        assert predictor.out_shaft.publish.call_count == 2
+
+        # A genuinely stale queue still resets inference without publishing.
+        receive(reference + 40_000_000, 4.)
+        current += 110_000_000
+        predictor.tick()
+        assert not predictor.pending_inputs
+        assert predictor.model.prediction_stamp_ns is None
+        assert predictor.out_shaft.publish.call_count == 2
+    finally:
+        predictor.destroy_node()
+        context.shutdown()
 
 
 def test_default_model_directories_preserve_existing_checkpoints(tmp_path, monkeypatch):

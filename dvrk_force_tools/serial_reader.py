@@ -41,11 +41,12 @@ class SerialReader:
                 self.sample = None
                 self.samples.clear()
 
-    def take_samples(self):
+    def take_samples(self, *, timed=False):
+        """Drain values, optionally retaining the host serial-read timestamp."""
         with self.lock:
             result = list(self.samples) if self.state == 'Streaming' else []
             self.samples.clear()
-            return result
+        return result if timed else [sample for sample, _ in result]
 
     def close(self):
         self.stop_event.set()
@@ -61,7 +62,8 @@ class SerialReader:
             if process_requests is not None and process_requests():
                 deadline = time.monotonic() + 2
             for sample in read_samples():
-                now = time.monotonic()
+                received_ns = time.monotonic_ns()
+                now = received_ns / 1e9
                 with self.lock:
                     if self.last is not None:
                         self.periods.append(now - self.last)
@@ -69,7 +71,7 @@ class SerialReader:
                     self.count += 1
                     if self.state == 'Streaming':
                         self.sample = sample
-                        self.samples.append(sample)
+                        self.samples.append((sample, received_ns))
                 deadline = now + 2
             if time.monotonic() > deadline:
                 raise RuntimeError('No valid sensor samples for 2 seconds')

@@ -3,10 +3,12 @@
 import argparse
 from pathlib import Path
 import sys
+import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.time import Time
 from rclpy.utilities import remove_ros_args
 from geometry_msgs.msg import WrenchStamped
 from std_msgs.msg import String
@@ -55,9 +57,17 @@ class Sensor(Node):
 
     def publish_samples(self):
         frame = self.get_parameter('frame_id').value
-        for sample in self.driver.take_samples():
-            stamp = self.get_clock().now().to_msg()
-            self.publisher.publish(wrench_message(sample[:3], frame, stamp, torque=sample[3:] or None))
+        samples = self.driver.take_samples(timed=True)
+        if not samples:
+            return
+        clock = self.get_clock()
+        ros_now = clock.now()
+        # Map the host read time to ROS time without adding publisher queue delay.
+        offset = ros_now.nanoseconds - time.monotonic_ns()
+        for sample, received_ns in samples:
+            stamp = ros_now if clock.ros_time_is_active else Time(nanoseconds=offset + received_ns)
+            self.publisher.publish(wrench_message(
+                sample[:3], frame, stamp.to_msg(), torque=sample[3:] or None))
 
     def publish_status(self):
         state = self.driver.snapshot()['state']

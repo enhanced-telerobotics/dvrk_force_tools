@@ -9,6 +9,11 @@ from torch import nn
 from .tools import model_id
 
 
+MAX_INTERPOLATION_PERIODS = 3
+# ROS epoch times converted to float seconds can lose sub-microsecond precision.
+TIMESTAMP_ROUNDING_NS = 512
+
+
 class FCNModel(nn.Module):
     def __init__(self, width, hidden_size, num_layers, dropout):
         super().__init__()
@@ -136,14 +141,39 @@ class ForcePredictor:
             self._constant_indices = np.flatnonzero(minimum == maximum)
             self._constant_values = minimum[self._constant_indices]
         self._history = deque(maxlen=self.sequence_length)
-        self._last_timestamp = None
+        self._period_ns = round(self.sample_period_s * 1e9)
+        self.reset()
 
     def reset(self):
         self._history.clear()
-        self._last_timestamp = None
+        self._last_input = None
+        self._next_sample_ns = None
+        self.prediction_stamp_ns = None
+        self.window_gap_ns = None
 
-    @torch.inference_mode()
-    def predict(self, features, timestamp_s):
+    def _append_regular_samples(self, features, stamp_ns):
+        """Interpolate short gaps using real samples on both sides of each grid point."""
+        previous = self._last_input
+        self._last_input = stamp_ns, features
+        if previous is None or not 0 < stamp_ns - previous[0] <= self._period_ns * MAX_INTERPOLATION_PERIODS:
+            self.window_gap_ns = None if previous is None else stamp_ns - previous[0]
+            self._history.clear()
+            self._history.append(features)
+            self._next_sample_ns = stamp_ns + self._period_ns
+            return stamp_ns
+
+        previous_ns, previous_features = previous
+        sample_ns = None
+        while self._next_sample_ns <= stamp_ns + TIMESTAMP_ROUNDING_NS:
+            sample_ns = self._next_sample_ns
+            weight = min(1., (sample_ns - previous_ns) / (stamp_ns - previous_ns))
+            self._history.append(previous_features + weight * (features - previous_features))
+            self._next_sample_ns += self._period_ns
+        return min(sample_ns, stamp_ns) if sample_ns is not None else None
+
+    def add_sample(self, features, timestamp_s):
+        """Advance the input window and report whether it has a new prediction point."""
+        self.window_gap_ns = None
         features = np.asarray(features, dtype=np.float32)
         if features.shape != (len(self.input_columns),) or not np.isfinite(features).all():
             self.reset()
@@ -156,17 +186,27 @@ class ForcePredictor:
         if not np.isfinite(timestamp_s):
             self.reset()
             raise ValueError('Invalid inference timestamp')
-        if self._last_timestamp is not None:
-            elapsed = timestamp_s - self._last_timestamp
-            if elapsed <= 0 or elapsed > 2.5 * self.sample_period_s:
-                self.reset()
-        self._last_timestamp = timestamp_s
-        self._history.append(features.copy())
-        if len(self._history) < self.sequence_length:
-            return None
+        stamp_ns = round(timestamp_s * 1e9)
+        if self.sequence_length == 1:
+            self._history.append(features)
+        else:
+            stamp_ns = self._append_regular_samples(features.copy(), stamp_ns)
+        if stamp_ns is None or len(self._history) < self.sequence_length:
+            return False
+        self.prediction_stamp_ns = stamp_ns
+        return True
+
+    @torch.inference_mode()
+    def infer(self):
+        """Evaluate the newest complete window."""
         x = torch.from_numpy(np.stack(self._history))[None]
         prediction = self.model(x)[0].numpy()
         if not np.isfinite(prediction).all():
             self.reset()
             raise RuntimeError('Model returned nonfinite force')
         return prediction
+
+    def predict(self, features, timestamp_s):
+        if self.add_sample(features, timestamp_s):
+            return self.infer()
+        return None
