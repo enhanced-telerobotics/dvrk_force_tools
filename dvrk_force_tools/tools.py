@@ -7,9 +7,10 @@ ARMS = ('PSM1', 'PSM2', 'PSM3')
 MEASURED_CF = 'measured_cf'
 PREDICTOR_NODE_NAME = 'dvrk_force_predictor'
 SHAFT_FRAME = 'force_n_sensor'
-HEX10_MODEL = '420949'
+DEFAULT_HEX10_MODEL = '420949'
+HEX10_MODELS = (DEFAULT_HEX10_MODEL, '420948')
 HEX10_FRAME = 'HEX10'
-TOOL_MODELS = ('400906', '400972', '420906', '400872', HEX10_MODEL)
+TOOL_MODELS = ('400906', '400972', '420906', '400872', *HEX10_MODELS)
 DEFAULT_TOOL_MAP = [f'{model}={model}' for model in TOOL_MODELS]
 
 
@@ -56,7 +57,7 @@ def shaft_namespace(arm):
 
 
 def is_hex10_model(model):
-    return (model or '').split('[', 1)[0] == HEX10_MODEL
+    return (model or '').split('[', 1)[0] in HEX10_MODELS
 
 
 def sensor_node_name(model, *, legacy=False):

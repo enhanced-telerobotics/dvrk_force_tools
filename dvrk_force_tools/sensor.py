@@ -17,20 +17,25 @@ from std_srvs.srv import Trigger
 from .forcen import FORCEN_BAUD, ForceNDriver
 from .hex10 import HEX10_BAUD, Hex10Driver
 from .ros import wrench_message
-from .tools import (HEX10_FRAME, HEX10_MODEL, MEASURED_CF, SHAFT_FRAME, is_hex10_model,
-                    model_id, sensor_node_name)
+from .tools import (DEFAULT_HEX10_MODEL, HEX10_FRAME, HEX10_MODELS, MEASURED_CF,
+                    SHAFT_FRAME, model_id, sensor_node_name)
 
 
 class Sensor(Node):
     def __init__(self, args, **kwargs):
         super().__init__(sensor_node_name(args.tool_model), **kwargs)
         sensor_type = getattr(args, 'sensor_type', None)
-        hex10_model = is_hex10_model(args.tool_model)
-        default_port = f'/dev/{HEX10_MODEL}' if sensor_type == 'hex10' or hex10_model else '/dev/ttyACM0'
+        model = (args.tool_model or '').split('[', 1)[0]
+        hex10_model = model in HEX10_MODELS
+        default_port = '/dev/ttyACM0'
+        if hex10_model:
+            default_port = f'/dev/{model}'
+        elif sensor_type == 'hex10':
+            default_port = f'/dev/{DEFAULT_HEX10_MODEL}'
         port = self.declare_parameter('serial_port', args.port or default_port).value
-        known_hex10 = hex10_model or Path(port).name == HEX10_MODEL
+        known_hex10 = hex10_model or Path(port).name in HEX10_MODELS
         if known_hex10 and sensor_type == 'forcen':
-            raise ValueError(f'{HEX10_MODEL} requires the HEX10 reader')
+            raise ValueError(f'{model if hex10_model else port} requires the HEX10 reader')
         use_hex10 = sensor_type == 'hex10' or known_hex10
         default_baud = HEX10_BAUD if use_hex10 else FORCEN_BAUD
         default_frame = HEX10_FRAME if use_hex10 else SHAFT_FRAME
@@ -101,9 +106,10 @@ def run_gui(node, model):
 def main():
     parser = argparse.ArgumentParser(description='Publish calibrated ForceN or HEX10 measurements')
     parser.add_argument('--sensor-type', choices=('forcen', 'hex10'),
-                        help=f'Defaults to HEX10 for device or tool {HEX10_MODEL}, otherwise ForceN')
+                        help=f'Defaults to HEX10 for device or tool {" or ".join(HEX10_MODELS)}, otherwise ForceN')
     parser.add_argument('-p', '--port',
-                        help=f'Device path. Defaults to /dev/{HEX10_MODEL} for HEX10 or /dev/ttyACM0 for ForceN')
+                        help=f'Device path. Defaults to the selected HEX10 tool alias, '
+                             f'/dev/{DEFAULT_HEX10_MODEL} for HEX10 without a tool, or /dev/ttyACM0 for ForceN')
     parser.add_argument('--baud', type=int)
     parser.add_argument('--frame-id')
     parser.add_argument('--tool-model', help='canonical tool ID for the managed sensor identity')

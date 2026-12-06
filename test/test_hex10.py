@@ -29,7 +29,13 @@ def test_hex10_nonfinite_wrench_is_rejected():
         list(Hex10Framer().feed(packet))
 
 
-def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch):
+@pytest.mark.parametrize('tool_model, port, expected_port', [
+    ('420949', None, '/dev/420949'),
+    ('420948', None, '/dev/420948'),
+    (None, '/dev/420948', '/dev/420948'),
+])
+def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch,
+                                                     tool_model, port, expected_port):
     pytest.importorskip('rclpy')
     from geometry_msgs.msg import WrenchStamped
     from rclpy.context import Context
@@ -52,10 +58,10 @@ def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch):
         except Empty:
             return b''
 
-    port = MagicMock(in_waiting=0)
-    port.__enter__.return_value = port
-    port.read.side_effect = read
-    serial_open = MagicMock(return_value=port)
+    serial_port = MagicMock(in_waiting=0)
+    serial_port.__enter__.return_value = serial_port
+    serial_port.read.side_effect = read
+    serial_open = MagicMock(return_value=serial_port)
     monkeypatch.setattr(serial_reader.serial, 'Serial', serial_open)
 
     context = Context()
@@ -74,7 +80,7 @@ def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch):
         assert predicate()
 
     try:
-        args = SimpleNamespace(port=None, baud=None, frame_id=None, tool_model='420949')
+        args = SimpleNamespace(port=port, baud=None, frame_id=None, tool_model=tool_model)
         sensor = Sensor(args, namespace='/PSM2/shaft', context=context)
         executor.add_node(sensor)
         until(lambda: sensor.publisher.get_subscription_count() == 1)
@@ -86,7 +92,7 @@ def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch):
         assert msg.header.frame_id == 'HEX10'
         assert (msg.wrench.force.x, msg.wrench.force.y, msg.wrench.force.z) == (1., -2., 3.)
         assert (msg.wrench.torque.x, msg.wrench.torque.y, msg.wrench.torque.z) == pytest.approx((.04, -.05, .06))
-        serial_open.assert_called_once_with('/dev/420949', 2_000_000, timeout=.1, write_timeout=1, exclusive=True)
+        serial_open.assert_called_once_with(expected_port, 2_000_000, timeout=.1, write_timeout=1, exclusive=True)
         assert sensor.driver.snapshot()['torque'] == pytest.approx((.04, -.05, .06))
         assert '/PSM2/shaft/rebias' not in dict(sensor.get_service_names_and_types_by_node(
             sensor.get_name(), sensor.get_namespace()))
@@ -100,5 +106,5 @@ def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch):
         executor.shutdown()
         context.shutdown()
 
-    port.write.assert_not_called()
-    port.__exit__.assert_called_once()
+    serial_port.write.assert_not_called()
+    serial_port.__exit__.assert_called_once()
