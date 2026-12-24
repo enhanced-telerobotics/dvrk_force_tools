@@ -31,8 +31,8 @@ def test_hex10_nonfinite_wrench_is_rejected():
 
 @pytest.mark.parametrize('tool_model, port, expected_port', [
     ('420949', None, '/dev/420949'),
-    ('420948', None, '/dev/420948'),
-    (None, '/dev/420948', '/dev/420948'),
+    ('400806', None, '/dev/400806'),
+    (None, '/dev/400806', '/dev/400806'),
 ])
 def test_hex10_shared_sensor_node_publishes_si_wrench(tmp_path, monkeypatch,
                                                      tool_model, port, expected_port):

@@ -28,12 +28,12 @@ Reconnect the sensors and check the aliases. If serial access is denied, run
 
 | Tool | Device | USB serial |
 | --- | --- | --- |
-| LND 400006 | `/dev/400906` | `2084358A4242` |
+| Classic LND 400006 (ForceN) | `/dev/400906` | `2084358A4242` |
 | LND 420006 (non-geared) | `/dev/420906` | `206B35894242` |
 | MBF 400172 | `/dev/400972` | `209F35894242` |
 | MBF 400172E | `/dev/400872` | `205D358E4242` |
 | Cadiere Forceps HEX10 | `/dev/420949` | `E6632891E3643425` |
-| Long Tip Forceps (LTF) HEX10 | `/dev/420948` | `E6632891E3474727` |
+| Classic LND 400006 (HEX10) | `/dev/400806` | `E6632891E3474727` |
 
 ## Run the sensors
 
@@ -48,8 +48,8 @@ ros2 launch dvrk_force_tools force_publisher.launch.py
 The manager watches `/<PSM>/tool_type` and runs the matching reader under
 `/<PSM>/shaft`. It supports the tool IDs in the USB alias table by default.
 Register these IDs in dVRK's custom index and check that each arm reports
-the installed tool. For example, `CF_HEX10:420949[..]` selects the HEX10
-reader on `/dev/420949`. Run one manager and stop any manual readers for
+the installed tool. For example, `LND_HEX10:400806[..]` selects the HEX10
+reader on `/dev/400806`. Run one manager and stop any manual readers for
 those sensors.
 
 For HEX10, enable calibrated force/torque mode in the box. The **Matrix** LED
@@ -64,8 +64,8 @@ on PSM1, run:
 ros2 run dvrk_force_tools dvrk_force_sensor --port /dev/400872 --ros-args -r __ns:=/PSM1/shaft
 ```
 
-For HEX10, use `/dev/420949` for Cadiere Forceps or `/dev/420948` for Long Tip
-Forceps. Add `--no-gui` before `--ros-args` for headless operation. Both sensor
+For HEX10, use `/dev/420949` for Cadiere Forceps or `/dev/400806` for the Classic
+LND. Add `--no-gui` before `--ros-args` for headless operation. Both sensor
 types publish their wrench on `/<PSM>/shaft/measured_cf`.
 
 ### Outputs and tare
