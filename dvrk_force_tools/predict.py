@@ -1,6 +1,7 @@
 """Select a checkpoint from dVRK tool events and publish corrected force."""
 
 import argparse
+from collections import deque
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.logging import get_logger
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time
 from rclpy.utilities import remove_ros_args
 from sensor_msgs.msg import JointState
 
@@ -61,7 +63,7 @@ class Predictor(Node):
         self.sensor_gid = None
         self.inference_timer = None
         self.samples = {}
-        self.last_sensor = None
+        self.pending_inputs = deque()
         self.out_shaft = self.create_publisher(WrenchStamped, 'predicted_cf', 10)
         self.out_ecm = self.create_publisher(WrenchStamped, f'/{arm}/{MEASURED_CF}', 10)
 
@@ -78,7 +80,7 @@ class Predictor(Node):
     def select_model(self, _arm, model):
         self.model = None
         self.samples.clear()
-        self.last_sensor = None
+        self.pending_inputs.clear()
         self.set_sensor(None)
         if self.inference_timer is not None:
             self.destroy_timer(self.inference_timer)
@@ -121,8 +123,7 @@ class Predictor(Node):
             self.model_sources.append('arm')
         if self.jaw_columns:
             self.model_sources.append('jaw')
-        # The driver may publish faster than training. Consume each fresh sample
-        # at most once, on the checkpoint-period ticks.
+        # Drain queued inputs into the regular window before evaluating at the model rate.
         self.inference_timer = self.create_timer(predictor.sample_period_s, self.tick)
         self.get_logger().info(f'Loaded {model} checkpoint {checkpoint} for {self.arm}')
 
@@ -149,7 +150,7 @@ class Predictor(Node):
             self.sensor_sub = None
         self.sensor_gid = gid
         self.samples.pop('sensor', None)
-        self.last_sensor = None
+        self.pending_inputs.clear()
         if self.model is not None:
             self.model.reset()
         if gid is not None:
@@ -173,16 +174,24 @@ class Predictor(Node):
                         return
                     if ns < previous.stamp_ns:
                         raise ValueError('source timestamp moved backwards')
-            self.samples[key] = Sample(msg, read(), time.monotonic(), ns)
+            sample = Sample(msg, read(), time.monotonic(), ns)
+            self.samples[key] = sample
+            return sample
         except ValueError as exc:
             self.samples.pop(key, None)
             if key in self.model_sources:
+                self.pending_inputs.clear()
                 self.model.reset()
             self.get_logger().warning(f'Invalid {key}: {exc}', throttle_duration_sec=5.0)
 
     def on_sensor(self, msg, gid):
         if gid == self.sensor_gid:
-            self.cache('sensor', msg, lambda: wrench_features(msg, self.sensor_frame))
+            sensor = self.cache('sensor', msg, lambda: wrench_features(msg, self.sensor_frame))
+            if sensor is not None:
+                while (self.pending_inputs and
+                       sensor.received - self.pending_inputs[0]['sensor'].received > self.stale_timeout):
+                    self.pending_inputs.popleft()
+                self.pending_inputs.append({key: self.samples.get(key) for key in self.model_sources})
 
     def on_arm(self, msg):
         if self.model is None:
@@ -210,8 +219,8 @@ class Predictor(Node):
     def on_base_pose(self, msg):
         self.on_pose('base_pose', self.base_frame, msg)
 
-    def fresh(self, keys, now, now_ns):
-        samples = [self.samples.get(key) for key in keys]
+    def fresh(self, samples, keys, now, now_ns):
+        samples = [samples.get(key) for key in keys]
         if any(sample is None or now - sample.received > self.stale_timeout for sample in samples):
             return False
         if any(sample.stamp_ns and
@@ -228,33 +237,45 @@ class Predictor(Node):
         ros_now = self.get_clock().now()
         if self.model is None:
             return
-        if not self.fresh(self.model_sources, now, ros_now.nanoseconds):
+        if not self.fresh(self.samples, self.model_sources, now, ros_now.nanoseconds):
+            self.pending_inputs.clear()
             self.model.reset()
             return
-        sensor = self.samples['sensor']
-        key = (sensor.stamp_ns, 0.0 if sensor.stamp_ns else sensor.received)
-        if key == self.last_sensor:
-            return
-        self.last_sensor = key
-        features = {}
-        for source in self.model_sources:
-            features.update(self.samples[source].value)
+        newest = None
         try:
-            prediction = self.model.predict(
-                [features[column] for column in self.model.input_columns],
-                sensor.stamp_ns / 1e9 if sensor.stamp_ns else sensor.received,
-            )
+            while self.pending_inputs:
+                inputs = self.pending_inputs.popleft()
+                if not self.fresh(inputs, self.model_sources, now, ros_now.nanoseconds):
+                    self.model.reset()
+                    newest = None
+                    continue
+                sensor = inputs['sensor']
+                features = {}
+                for key in self.model_sources:
+                    features.update(inputs[key].value)
+                ready = self.model.add_sample(
+                    [features[column] for column in self.model.input_columns],
+                    sensor.stamp_ns / 1e9 if sensor.stamp_ns else sensor.received,
+                )
+                if self.model.window_gap_ns is not None:
+                    newest = None
+                if ready:
+                    newest = inputs
+            if newest is None:
+                return
+            prediction = self.model.infer()
         except (ValueError, RuntimeError) as exc:
+            self.pending_inputs.clear()
             self.model.reset()
             self.get_logger().warning(f'Prediction rejected: {exc}', throttle_duration_sec=5.0)
             return
-        if prediction is None:
-            return
-
+        sensor = newest['sensor']
         stamp = sensor.msg.header.stamp if sensor.stamp_ns else ros_now.to_msg()
+        if sensor.stamp_ns and self.model.sequence_length > 1:
+            stamp = Time(nanoseconds=min(sensor.stamp_ns, self.model.prediction_stamp_ns)).to_msg()
         self.out_shaft.publish(force_message(prediction, self.sensor_frame, stamp))
         frame_sources = [*self.model_sources, 'shaft_joints', 'ecm_pose', 'base_pose']
-        if self.fresh(frame_sources, now, ros_now.nanoseconds):
+        if self.fresh({**self.samples, **newest}, frame_sources, now, ros_now.nanoseconds):
             ecm_force = force_in_ecm(
                 prediction, self.samples['shaft_joints'].value, self.roll_R_sensor,
                 self.samples['ecm_pose'].value, self.samples['base_pose'].value,

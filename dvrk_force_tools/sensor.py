@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import signal
 import sys
+import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.time import Time
 from rclpy.utilities import remove_ros_args
 from geometry_msgs.msg import WrenchStamped
 from std_msgs.msg import String
@@ -18,20 +20,25 @@ from .forcen import FORCEN_BAUD, ForceNDriver
 from .hex10 import HEX10_BAUD, Hex10Driver
 from .ports import default_port
 from .ros import wrench_message
-from .tools import (HEX10_FRAME, HEX10_MODEL, MEASURED_CF, SHAFT_FRAME, is_hex10_model,
-                    model_id, sensor_node_name)
+from .tools import (DEFAULT_HEX10_MODEL, HEX10_FRAME, HEX10_MODELS, MEASURED_CF,
+                    SHAFT_FRAME, model_id, sensor_node_name)
 
 
 class Sensor(Node):
     def __init__(self, args, **kwargs):
         super().__init__(sensor_node_name(args.tool_model), **kwargs)
         sensor_type = getattr(args, 'sensor_type', None)
-        hex10_model = is_hex10_model(args.tool_model)
-        default_device = f'/dev/{HEX10_MODEL}' if sensor_type == 'hex10' or hex10_model else default_port()
+        model = (args.tool_model or '').split('[', 1)[0]
+        hex10_model = model in HEX10_MODELS
+        default_device = default_port()
+        if hex10_model:
+            default_device = f'/dev/{model}'
+        elif sensor_type == 'hex10':
+            default_device = f'/dev/{DEFAULT_HEX10_MODEL}'
         port = self.declare_parameter('serial_port', args.port or default_device).value
-        known_hex10 = hex10_model or Path(port).name == HEX10_MODEL
+        known_hex10 = hex10_model or Path(port).name in HEX10_MODELS
         if known_hex10 and sensor_type == 'forcen':
-            raise ValueError(f'{HEX10_MODEL} requires the HEX10 reader')
+            raise ValueError(f'{model if hex10_model else port} requires the HEX10 reader')
         use_hex10 = sensor_type == 'hex10' or known_hex10
         default_baud = HEX10_BAUD if use_hex10 else FORCEN_BAUD
         default_frame = HEX10_FRAME if use_hex10 else SHAFT_FRAME
@@ -58,9 +65,17 @@ class Sensor(Node):
 
     def publish_samples(self):
         frame = self.get_parameter('frame_id').value
-        for sample in self.driver.take_samples():
-            stamp = self.get_clock().now().to_msg()
-            self.publisher.publish(wrench_message(sample[:3], frame, stamp, torque=sample[3:] or None))
+        samples = self.driver.take_samples(timed=True)
+        if not samples:
+            return
+        clock = self.get_clock()
+        ros_now = clock.now()
+        # Map the host read time to ROS time without adding publisher queue delay.
+        offset = ros_now.nanoseconds - time.monotonic_ns()
+        for sample, received_ns in samples:
+            stamp = ros_now if clock.ros_time_is_active else Time(nanoseconds=offset + received_ns)
+            self.publisher.publish(wrench_message(
+                sample[:3], frame, stamp.to_msg(), torque=sample[3:] or None))
 
     def publish_status(self):
         state = self.driver.snapshot()['state']
@@ -94,10 +109,10 @@ def run_gui(node, model):
 def main():
     parser = argparse.ArgumentParser(description='Publish calibrated ForceN or HEX10 measurements')
     parser.add_argument('--sensor-type', choices=('forcen', 'hex10'),
-                        help=f'Defaults to HEX10 for device or tool {HEX10_MODEL}, otherwise ForceN')
+                        help=f'Defaults to HEX10 for device or tool {" or ".join(HEX10_MODELS)}, otherwise ForceN')
     parser.add_argument('-p', '--port',
-                        help=f'Device path, lab alias, or COM port. Defaults to /dev/{HEX10_MODEL} '
-                             f'for HEX10 or {default_port()} for ForceN')
+                        help='Device path, lab alias, or COM port. Defaults to the selected HEX10 tool alias, '
+                             f'/dev/{DEFAULT_HEX10_MODEL} for HEX10 without a tool, or {default_port()} for ForceN')
     parser.add_argument('--baud', type=int)
     parser.add_argument('--frame-id')
     parser.add_argument('--tool-model', help='canonical tool ID for the managed sensor identity')

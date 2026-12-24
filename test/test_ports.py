@@ -82,10 +82,15 @@ def test_windows_driver_reads_from_resolved_com_port(monkeypatch):
     connection.__exit__.assert_called_once_with(None, None, None)
 
 
-def test_windows_hex10_alias_matches_resense_usb_identity(monkeypatch):
+def test_windows_hex10_aliases_distinguish_both_resense_sensors(monkeypatch):
     monkeypatch.setattr(ports, 'os', SimpleNamespace(name='nt'))
-    serial = 'E6632891E3474727'
-    devices = [sensor('COM3', serial), sensor('COM12', serial, vid=0x2E8A, pid=0x000A)]
+    devices = [
+        sensor('COM3', 'E6632891E3474727'),
+        sensor('COM12', 'E6632891E3643425', vid=0x2E8A, pid=0x000A),
+        sensor('COM7', 'E6632891E3474727', vid=0x2E8A, pid=0x000A),
+    ]
     monkeypatch.setattr(ports.list_ports, 'comports', lambda: devices)
+    assert ports.resolve_port('/dev/400806') == 'COM7'
+    assert ports.resolve_port('400806') == 'COM7'
     assert ports.resolve_port('/dev/420949') == 'COM12'
     assert ports.resolve_port('420949') == 'COM12'

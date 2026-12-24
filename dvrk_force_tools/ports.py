@@ -3,8 +3,6 @@ import os
 
 from serial.tools import list_ports
 
-from .tools import HEX10_MODEL
-
 
 # Keep these identities in sync with udev/99-forcen.rules.
 TOOL_USB_IDS = {
@@ -12,7 +10,8 @@ TOOL_USB_IDS = {
     '420906': (0x0483, 0x5740, '206B35894242'),
     '400972': (0x0483, 0x5740, '209F35894242'),
     '400872': (0x0483, 0x5740, '205D358E4242'),
-    HEX10_MODEL: (0x2E8A, 0x000A, 'E6632891E3474727'),
+    '400806': (0x2E8A, 0x000A, 'E6632891E3474727'),
+    '420949': (0x2E8A, 0x000A, 'E6632891E3643425'),
 }
 
 
